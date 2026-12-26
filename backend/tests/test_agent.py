@@ -1,3 +1,5 @@
+import httpx2
+import openai as sdk
 import pytest
 from openai import OpenAIError
 
@@ -60,6 +62,36 @@ def test_provider_errors_are_not_leaked(api, visitor, openai):
     response = ask(api, visitor())
     assert response.status_code == 502
     assert "sk-123" not in response.text
+
+
+REQUEST = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
+
+
+def api_error(kind, status, **body):
+    response = httpx2.Response(status, request=REQUEST)
+    return kind("secret detail sk-123", response=response, body=body)
+
+
+@pytest.mark.parametrize(
+    "error, status, expected",
+    [
+        # The code and type OpenAI really sent for an empty balance in December 2026.
+        (api_error(sdk.RateLimitError, 429, code="credit_balance_exhausted", type="insufficient_quota"), 503, "out of credit"),
+        (api_error(sdk.RateLimitError, 429, code="rate_limit_exceeded", type="requests"), 503, "Wait a minute"),
+        (api_error(sdk.AuthenticationError, 401, code="invalid_api_key"), 503, "API key"),
+        (api_error(sdk.NotFoundError, 404, code="model_not_found"), 503, "model was not found"),
+        (sdk.APITimeoutError(request=REQUEST), 503, "could not reach OpenAI"),
+        (api_error(sdk.BadRequestError, 400, code="invalid_request_error"), 502, "try again"),
+    ],
+)
+def test_provider_errors_name_the_cause(api, visitor, openai, caplog, error, status, expected):
+    openai.script.append(error)
+    response = ask(api, visitor())
+    assert response.status_code == status
+    assert expected in response.json()["detail"]
+    assert "sk-123" not in response.text + caplog.text
+    assert QUESTION not in caplog.text
+    assert type(error).__name__ in caplog.text
 
 
 def test_malformed_reply_is_an_error_not_an_answer(api, visitor, openai):

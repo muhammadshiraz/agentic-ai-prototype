@@ -6,7 +6,15 @@ from typing import Annotated, Any, Optional
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from openai import OpenAI, OpenAIError
+from openai import (
+    APIConnectionError,
+    AuthenticationError,
+    NotFoundError,
+    OpenAI,
+    OpenAIError,
+    PermissionDeniedError,
+    RateLimitError,
+)
 from pydantic import BaseModel, StringConstraints
 
 from agent import Agent, AgentError, BudgetExceeded
@@ -21,6 +29,25 @@ DAY = 86400
 
 class ChatRequest(BaseModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+def explain(error: Exception) -> tuple[int, str, str]:
+    """Return the status, the message for the visitor and a hint for the server log."""
+    if isinstance(error, RateLimitError):
+        if "insufficient_quota" in (error.type, error.code):
+            return (
+                503,
+                "Chat is unavailable because the server's OpenAI account is out of credit.",
+                "Add credit at https://platform.openai.com/settings/organization/billing/",
+            )
+        return 503, "OpenAI is limiting requests right now. Wait a minute and try again.", "OpenAI rate limit reached."
+    if isinstance(error, (AuthenticationError, PermissionDeniedError)):
+        return 503, "Chat is unavailable because OpenAI rejected the server's API key.", "Check OPENAI_API_KEY."
+    if isinstance(error, NotFoundError):
+        return 503, "Chat is unavailable because the configured model was not found.", "Check OPENAI_MODEL."
+    if isinstance(error, APIConnectionError):  # Includes timeouts.
+        return 503, "The server could not reach OpenAI. Please try again.", "Check the network connection."
+    return 502, "The model could not produce a reply. Please try again.", ""
 
 
 def create_app(settings: Optional[Settings] = None, client: Any = None) -> FastAPI:
@@ -100,9 +127,10 @@ def create_app(settings: Optional[Settings] = None, client: Any = None) -> FastA
         except BudgetExceeded:
             raise HTTPException(429, "The demo has reached its daily limit. Please come back tomorrow.")
         except (OpenAIError, AgentError) as error:
-            # Log the type only: provider errors can echo the visitor's message.
-            log.error("chat failed: %s", type(error).__name__)
-            raise HTTPException(502, "The model could not produce a reply. Please try again.")
+            status, message, hint = explain(error)
+            # Never log the error's own text: it can echo the visitor's message.
+            log.error("chat failed: %s (%s). %s", type(error).__name__, getattr(error, "code", None), hint)
+            raise HTTPException(status, message)
         return {
             "kind": turn.reply.kind,
             "response": turn.reply.text,
