@@ -16,15 +16,16 @@ const EXAMPLES = [
 
 const LABELS = {
   not_found: { text: 'Not in the documents', style: 'bg-amber-100 text-amber-800' },
+  search: { text: 'Search results, not an AI answer', style: 'bg-blue-100 text-blue-800' },
   error: { text: 'Error', style: 'bg-red-100 text-red-800' },
 };
 
-function Sources({ sources }) {
+function Sources({ sources, title, openFirst }) {
   return (
     <div className="mt-3 space-y-1.5">
-      <p className="text-xs font-medium text-gray-500">Sources</p>
-      {sources.map((source) => (
-        <details key={source.id} className="text-xs border border-gray-200 rounded bg-gray-50">
+      <p className="text-xs font-medium text-gray-500">{title}</p>
+      {sources.map((source, index) => (
+        <details key={source.id} open={openFirst && index === 0} className="text-xs border border-gray-200 rounded bg-gray-50">
           <summary className="px-2 py-1.5 cursor-pointer text-gray-700">
             {source.title}: {source.heading}
           </summary>
@@ -50,7 +51,13 @@ function Message({ message }) {
       }`}>
         {label && <span className={`inline-block mb-1 text-xs px-2 py-0.5 rounded-full ${label.style}`}>{label.text}</span>}
         <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
-        {message.sources?.length > 0 && <Sources sources={message.sources} />}
+        {message.sources?.length > 0 && (
+          <Sources
+            sources={message.sources}
+            title={message.kind === 'search' ? 'Matching passages' : 'Sources'}
+            openFirst={message.kind === 'search'}
+          />
+        )}
       </div>
     </div>
   );

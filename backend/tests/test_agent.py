@@ -73,25 +73,34 @@ def api_error(kind, status, **body):
 
 
 @pytest.mark.parametrize(
-    "error, status, expected",
+    "error, reason",
     [
         # The code and type OpenAI really sent for an empty balance in December 2026.
-        (api_error(sdk.RateLimitError, 429, code="credit_balance_exhausted", type="insufficient_quota"), 503, "out of credit"),
-        (api_error(sdk.RateLimitError, 429, code="rate_limit_exceeded", type="requests"), 503, "Wait a minute"),
-        (api_error(sdk.AuthenticationError, 401, code="invalid_api_key"), 503, "API key"),
-        (api_error(sdk.NotFoundError, 404, code="model_not_found"), 503, "model was not found"),
-        (sdk.APITimeoutError(request=REQUEST), 503, "could not reach OpenAI"),
-        (api_error(sdk.BadRequestError, 400, code="invalid_request_error"), 502, "try again"),
+        (api_error(sdk.RateLimitError, 429, code="credit_balance_exhausted", type="insufficient_quota"), "out of credit"),
+        (api_error(sdk.RateLimitError, 429, code="rate_limit_exceeded", type="requests"), "limiting requests"),
+        (api_error(sdk.AuthenticationError, 401, code="invalid_api_key"), "API key"),
+        (api_error(sdk.NotFoundError, 404, code="model_not_found"), "model was not found"),
+        (api_error(sdk.InternalServerError, 500), "could not get a response"),
+        (sdk.APITimeoutError(request=REQUEST), "could not get a response"),
     ],
 )
-def test_provider_errors_name_the_cause(api, visitor, openai, caplog, error, status, expected):
+def test_when_openai_is_unavailable_chat_returns_passages(api, visitor, openai, caplog, error, reason):
     openai.script.append(error)
     response = ask(api, visitor())
-    assert response.status_code == status
-    assert expected in response.json()["detail"]
+    body = response.json()
+    assert response.status_code == 200
+    assert body["kind"] == "search" and len(body["sources"]) == 4
+    assert reason in body["response"]
     assert "sk-123" not in response.text + caplog.text
     assert QUESTION not in caplog.text
     assert type(error).__name__ in caplog.text
+
+
+def test_a_rejected_request_is_an_error_not_a_search(api, visitor, openai):
+    openai.script.append(api_error(sdk.BadRequestError, 400, code="invalid_request_error"))
+    response = ask(api, visitor())
+    assert response.status_code == 502
+    assert "sk-123" not in response.text
 
 
 def test_malformed_reply_is_an_error_not_an_answer(api, visitor, openai):

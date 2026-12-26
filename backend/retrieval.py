@@ -152,9 +152,9 @@ class Retriever:
         scores = [sum(a * b for a, b in zip(q, v)) for v in self.vectors]
         return sorted(range(len(scores)), key=lambda i: -scores[i])[:20]
 
-    def search(self, query: str, k: int = 4) -> list[Chunk]:
+    def search(self, query: str, k: int = 4, keywords_only: bool = False) -> list[Chunk]:
         rankings = [self.bm25.rank(tokenize(query))[:20]]
-        if self.vectors:
+        if self.vectors and not keywords_only:
             rankings.append(self._rank_by_meaning(query))
         fused: Counter = Counter()
         for ranking in rankings:

@@ -41,7 +41,9 @@ class NoArgs(BaseModel):
 
 
 class Reply(BaseModel):
-    kind: Literal["answer", "not_found", "chat"]
+    # "search" is set by the server when the model is unavailable. RESPONSE_FORMAT
+    # does not offer it to the model.
+    kind: Literal["answer", "not_found", "chat", "search"]
     text: str
     citations: list[str]
 

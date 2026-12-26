@@ -14,6 +14,10 @@ FastAPI and the OpenAI API on the backend, React on the frontend.
 4. The model replies in a fixed JSON format with the ids of the passages it relied on.
 5. The server checks those ids against what was actually retrieved in that turn. **An answer with no real source is replaced by a refusal**, whatever the model wrote.
 
+### When the AI is unavailable
+
+With no API key, no OpenAI credit, an OpenAI outage or the daily limit reached, chat switches to search-only mode. It shows the passages that best match the words in the question, labelled "Search results, not an AI answer". It writes no answer, makes no further OpenAI calls, and does not judge whether a passage answers the question.
+
 The check in step 5 proves the cited passage exists. It cannot prove the model read it correctly, which is what the live evals are for.
 
 ## Evals
@@ -45,14 +49,14 @@ python evals/run.py --live   # all 40 questions through the model, uses your Ope
 
 ## Run it
 
-You need Python 3.11 or newer, Node 20 or newer, and an OpenAI API key.
+You need Python 3.11 or newer, and Node 20 or newer. An OpenAI API key with credit is optional: without one, chat runs in search-only mode.
 
 ```bash
 cd backend
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env            # then add OPENAI_API_KEY
+cp .env.example .env            # add OPENAI_API_KEY for AI answers
 python app.py
 ```
 
@@ -99,7 +103,7 @@ Every route except the first two needs `Authorization: Bearer <token>`.
 - 10 messages a minute per session, 20 new sessions an hour per address, 500 model calls a day in total. All are set in `.env`.
 - Sessions end after two hours without use. Their data is erased the next time anyone starts a session.
 - Measurements record time, tokens and tool names, never message text.
-- Messages are sent to OpenAI to produce the reply.
+- When AI answers are on, messages are sent to OpenAI to produce the reply.
 
 ## Before deploying
 

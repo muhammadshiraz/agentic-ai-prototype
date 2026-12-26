@@ -38,6 +38,15 @@ def test_embeddings_find_what_keywords_miss(tmp_path):
     assert [c.id for c in hybrid.search("boat")][:2] == ["d#0", "d#2"]
 
 
+def test_keywords_only_never_calls_the_embeddings_api(tmp_path):
+    chunks = make_chunks()
+    write_index(tmp_path / "i.json", chunks)
+    calls = []
+    hybrid = Retriever(chunks, lambda q: calls.append(q) or [1.0, 0.0], "m", tmp_path / "i.json")
+    assert [c.id for c in hybrid.search("boat", keywords_only=True)] == ["d#0"]
+    assert calls == []
+
+
 def test_stale_index_is_ignored(tmp_path):
     chunks = make_chunks()
     for model, mark in (("m", "old"), ("other-model", None)):
