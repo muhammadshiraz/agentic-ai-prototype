@@ -35,3 +35,8 @@ Thumbs.db
 # Logs
 logs/
 *.log
+
+# Local sessions and test databases
+backend/data/
+backend/tests/.tmp/
+.pytest_cache/
