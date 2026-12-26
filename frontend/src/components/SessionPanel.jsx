@@ -90,7 +90,7 @@ export default function SessionPanel({ onDeleted }) {
       </section>
 
       <section className="text-sm text-gray-600">
-        <p>When AI answers are on, your messages are sent to OpenAI to write the reply. Only this browser tab can open this session, and it stops working after two hours without use.</p>
+        <p>When AI answers are on, your messages are sent to Groq or OpenAI to write the reply. Only this browser tab can open this session, and it stops working after two hours without use.</p>
         <button onClick={remove} className="mt-3 px-4 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 font-medium">
           Delete my session
         </button>

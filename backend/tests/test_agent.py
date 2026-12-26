@@ -1,9 +1,11 @@
+from types import SimpleNamespace
+
 import httpx2
 import openai as sdk
 import pytest
 from openai import OpenAIError
 
-from agent import MAX_STEPS, NOT_FOUND
+from agent import MAX_STEPS, NOT_FOUND, tool_schemas
 
 QUESTION = "Which CMS runs the yacht booking site?"
 
@@ -54,7 +56,8 @@ def test_tool_loop_stops(api, visitor, openai):
         openai.tool("search_knowledge", query="yacht")
     assert ask(api, visitor()).status_code == 502
     assert len(openai.requests) == MAX_STEPS
-    assert openai.requests[-1]["tool_choice"] == "none"
+    assert openai.requests[0]["tool_choice"] == "required"
+    assert openai.requests[-1]["tool_choice"]["function"]["name"] == "reply"
 
 
 def test_provider_errors_are_not_leaked(api, visitor, openai):
@@ -77,7 +80,7 @@ def api_error(kind, status, **body):
     [
         # The code and type OpenAI really sent for an empty balance in December 2026.
         (api_error(sdk.RateLimitError, 429, code="credit_balance_exhausted", type="insufficient_quota"), "out of credit"),
-        (api_error(sdk.RateLimitError, 429, code="rate_limit_exceeded", type="requests"), "limiting requests"),
+        (api_error(sdk.RateLimitError, 429, code="rate_limit_exceeded", type="requests"), "request limit"),
         (api_error(sdk.AuthenticationError, 401, code="invalid_api_key"), "API key"),
         (api_error(sdk.NotFoundError, 404, code="model_not_found"), "model was not found"),
         (api_error(sdk.InternalServerError, 500), "could not get a response"),
@@ -103,16 +106,37 @@ def test_a_rejected_request_is_an_error_not_a_search(api, visitor, openai):
     assert "sk-123" not in response.text
 
 
-def test_malformed_reply_is_an_error_not_an_answer(api, visitor, openai):
-    openai.reply("answer", "x")
-    openai.script[0].content = "not json"
+def test_plain_text_is_an_error_not_an_answer(api, visitor, openai):
+    openai.script.append(SimpleNamespace(content="Trust me, it is Payload.", tool_calls=None))
     assert ask(api, visitor()).status_code == 502
 
 
-def test_tool_and_reply_schemas_meet_strict_mode_rules():
-    from agent import RESPONSE_FORMAT, _tool_schemas
+def test_malformed_reply_is_sent_back_for_correction(api, visitor, openai):
+    openai.tool("reply", kind="answer")
+    openai.reply("not_found", "")
+    assert ask(api, visitor()).json()["kind"] == "not_found"
+    assert "valid arguments" in openai.requests[1]["messages"][-1]["content"]
 
-    schemas = [RESPONSE_FORMAT["json_schema"]["schema"]] + [t["function"]["parameters"] for t in _tool_schemas()]
-    for schema in schemas:
+
+def test_reply_sent_together_with_a_search_must_wait_for_the_results(api, visitor, openai):
+    openai.tool("search_knowledge", query="yacht")
+    openai.reply("answer", "Guess.", ["book-that-boat#my-role"])
+    both = [step.tool_calls[0] for step in openai.script]
+    openai.script = [SimpleNamespace(content=None, tool_calls=both)]
+    openai.reply("not_found", "")
+    body = ask(api, visitor()).json()
+    assert body["kind"] == "not_found" and body["tools"] == ["search_knowledge"]
+    assert len(openai.requests) == 2
+
+
+def test_groq_malformed_tool_call_is_retried(api, visitor, openai):
+    openai.script.append(api_error(sdk.BadRequestError, 400, code="tool_use_failed"))
+    openai.reply("chat", "Hello.")
+    assert ask(api, visitor(), "hi").json()["response"] == "Hello."
+
+
+def test_tool_schemas_meet_strict_mode_rules():
+    for tool in tool_schemas():
+        schema = tool["function"]["parameters"]
         assert schema["additionalProperties"] is False
         assert schema["required"] == list(schema["properties"])

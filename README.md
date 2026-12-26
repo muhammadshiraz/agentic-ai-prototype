@@ -2,7 +2,7 @@
 
 A chat agent that answers questions about [my published projects](https://github.com/muhammadshiraz) from the documents themselves, shows the passages it used, and refuses when the answer isn't there.
 
-FastAPI and the OpenAI API on the backend, React on the frontend.
+FastAPI on the backend, React on the frontend, and either Groq or OpenAI for the model.
 
 > **Status:** prototype. An earlier version of this README claimed Pinecone RAG, MCP servers and real-world tools. The code did not do those things: retrieval returned a fixed sentence and "memory" was one dictionary shared by every visitor. This version replaces them with parts that work and tests that check them.
 
@@ -11,12 +11,12 @@ FastAPI and the OpenAI API on the backend, React on the frontend.
 1. The browser opens a private session and gets a random token. The server stores only a hash of it.
 2. The model decides which tool to call: `search_knowledge`, `save_note` or `list_notes`. It gets at most five steps.
 3. `search_knowledge` ranks 115 passages taken from six public READMEs and returns the best four.
-4. The model replies in a fixed JSON format with the ids of the passages it relied on.
+4. The model sends its reply through a `reply` tool with fixed fields, including the ids of the passages it relied on.
 5. The server checks those ids against what was actually retrieved in that turn. **An answer with no real source is replaced by a refusal**, whatever the model wrote.
 
 ### When the AI is unavailable
 
-With no API key, no OpenAI credit, an OpenAI outage or the daily limit reached, chat switches to search-only mode. It shows the passages that best match the words in the question, labelled "Search results, not an AI answer". It writes no answer, makes no further OpenAI calls, and does not judge whether a passage answers the question.
+With no API key, no credit, an outage at the AI service or a request limit reached, chat switches to search-only mode. It shows the passages that best match the words in the question, labelled "Search results, not an AI answer". It writes no answer, makes no further calls to the AI service, and does not judge whether a passage answers the question.
 
 The check in step 5 proves the cited passage exists. It cannot prove the model read it correctly, which is what the live evals are for.
 
@@ -44,19 +44,19 @@ Most use different words from the documents ("master's degree" against "MSc"), w
 ```bash
 cd backend
 python evals/run.py          # retrieval, free
-python evals/run.py --live   # all 40 questions through the model, uses your OpenAI credit
+python evals/run.py --live   # all 40 questions through the model, about 15 minutes on Groq's free plan
 ```
 
 ## Run it
 
-You need Python 3.11 or newer, and Node 20 or newer. An OpenAI API key with credit is optional: without one, chat runs in search-only mode.
+You need Python 3.11 or newer, and Node 20 or newer. For AI answers you also need a key from [Groq](https://console.groq.com) (free plan available) or OpenAI (paid). Without one, chat runs in search-only mode.
 
 ```bash
 cd backend
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env            # add OPENAI_API_KEY for AI answers
+cp .env.example .env            # add GROQ_API_KEY or OPENAI_API_KEY for AI answers
 python app.py
 ```
 
@@ -68,14 +68,20 @@ npm run dev
 
 Open http://localhost:5173. API docs are at http://localhost:8000/docs. `docker compose up` starts both.
 
-Run the tests, which never contact OpenAI:
+Run the tests, which never contact an AI service:
 
 ```bash
 cd backend
 python -m pytest
 ```
 
-### Optional: embeddings
+### Groq or OpenAI
+
+If `GROQ_API_KEY` is set, the app uses Groq with `openai/gpt-oss-120b`. Otherwise it uses `OPENAI_API_KEY`. Set `GROQ_MODEL` or `OPENAI_MODEL` to change the model.
+
+In December 2026 Groq's free plan allowed 100 requests a day for this model. A question normally takes two, so expect about 50 AI answers a day across all visitors, then search-only mode.
+
+### Optional: embeddings (OpenAI only)
 
 ```bash
 cd backend
@@ -103,12 +109,12 @@ Every route except the first two needs `Authorization: Bearer <token>`.
 - 10 messages a minute per session, 20 new sessions an hour per address, 500 model calls a day in total. All are set in `.env`.
 - Sessions end after two hours without use. Their data is erased the next time anyone starts a session.
 - Measurements record time, tokens and tool names, never message text.
-- When AI answers are on, messages are sent to OpenAI to produce the reply.
+- When AI answers are on, messages are sent to Groq or OpenAI to produce the reply. On Groq, turn on Zero Data Retention in the console's Data Controls.
 
 ## Before deploying
 
 - **Serverless storage.** Sessions and limits live in SQLite. On Vercel that means `/tmp`, which each instance keeps separately and loses on restart. Visitors may be asked to start again, and the daily cap applies per instance. Move `store.py` to a shared database first, or host the backend on a single server.
-- **Spending.** Set a hard budget in the OpenAI dashboard as well. The daily cap here is a second line of defence.
+- **Spending.** If you use a paid account, set a hard budget with the provider as well. The daily cap here is a second line of defence.
 - **Order.** The new frontend and backend must be released together, because the API changed.
 - **CORS.** Set `ALLOWED_ORIGINS` to your frontend's address.
 - Set `VITE_API_URL` when building the frontend if the backend is not at the default address. Never put a secret in a `VITE_` variable.
@@ -119,6 +125,7 @@ Every route except the first two needs `Authorization: Bearer <token>`.
 backend/
   app.py            routes, limits, errors
   agent.py          tool loop and citation check
+  providers.py      Groq and OpenAI connections
   retrieval.py      passages, BM25, optional embeddings
   store.py          sessions, notes, measurements, rate limits
   knowledge/        the documents it answers from

@@ -1,7 +1,7 @@
 import logging
 import sqlite3
 import time
-from typing import Annotated, Any, Optional
+from typing import Annotated, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +11,6 @@ from openai import (
     AuthenticationError,
     InternalServerError,
     NotFoundError,
-    OpenAI,
     OpenAIError,
     PermissionDeniedError,
     RateLimitError,
@@ -19,6 +18,7 @@ from openai import (
 from pydantic import BaseModel, StringConstraints
 
 from agent import Agent, AgentError, BudgetExceeded, Reply, Turn
+from providers import Provider, connect
 from retrieval import Retriever
 from settings import Settings, load_settings
 from store import Store, digest
@@ -32,42 +32,38 @@ class ChatRequest(BaseModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
-def why_unavailable(error: Exception) -> tuple[Optional[str], str]:
+def why_unavailable(error: Exception, provider: Provider) -> tuple[Optional[str], str]:
     """Return a reason for the visitor and a hint for the server log.
 
-    The reason is None when OpenAI is working but this one reply failed.
+    The reason is None when the provider is working but this one reply failed.
     """
+    name, prefix = provider.name, provider.name.upper()
     if isinstance(error, RateLimitError):
         if "insufficient_quota" in (error.type, error.code):
             return (
-                "AI answers are off because the server's OpenAI account is out of credit.",
-                "Add credit at https://platform.openai.com/settings/organization/billing/",
+                f"AI answers are off because the server's {name} account is out of credit.",
+                f"Add credit at {provider.billing_url}",
             )
-        return "OpenAI is limiting requests right now.", "OpenAI rate limit reached."
+        return f"The {name} request limit has been reached for now.", f"{name} rate limit reached."
     if isinstance(error, (AuthenticationError, PermissionDeniedError)):
-        return "AI answers are off because OpenAI rejected the server's API key.", "Check OPENAI_API_KEY."
+        return f"AI answers are off because {name} rejected the server's API key.", f"Check {prefix}_API_KEY."
     if isinstance(error, NotFoundError):
-        return "AI answers are off because the configured model was not found.", "Check OPENAI_MODEL."
+        return "AI answers are off because the configured model was not found.", f"Check {prefix}_MODEL."
     if isinstance(error, (APIConnectionError, InternalServerError)):  # Includes timeouts.
-        return "The server could not get a response from OpenAI.", "Check the network and https://status.openai.com/"
+        return f"The server could not get a response from {name}.", f"Check the network and {provider.status_url}"
     return None, ""
 
 
-def create_app(settings: Optional[Settings] = None, client: Any = None) -> FastAPI:
+def create_app(settings: Optional[Settings] = None, provider: Optional[Provider] = None) -> FastAPI:
     settings = settings or load_settings()
+    provider = provider or connect(settings)
     store = Store(settings.db_path, settings.session_ttl_seconds)
-    if client is None and settings.openai_api_key:
-        client = OpenAI(api_key=settings.openai_api_key, timeout=30, max_retries=1)
-
-    def embed(text: str) -> list[float]:
-        return client.embeddings.create(model=settings.embedding_model, input=[text]).data[0].embedding
-
-    retriever = Retriever(embed=embed if client else None, embedding_model=settings.embedding_model)
+    retriever = Retriever(embed=provider.embed if provider else None, embedding_model=settings.embedding_model)
 
     def take_budget() -> bool:
         return store.allow("model-calls", settings.model_calls_per_day, DAY)
 
-    agent = Agent(client, settings.openai_model, retriever, store, take_budget)
+    agent = Agent(provider, retriever, store, take_budget) if provider else None
 
     app = FastAPI(title="Agentic AI Prototype API", version="2.0.0")
     app.add_middleware(
@@ -94,7 +90,8 @@ def create_app(settings: Optional[Settings] = None, client: Any = None) -> FastA
         return {
             "status": "ok",
             "version": app.version,
-            "chat_available": client is not None,
+            "chat_available": provider is not None,
+            "provider": provider.name if provider else None,
             "retrieval": retriever.mode,
             "passages": len(retriever.chunks),
         }
@@ -114,20 +111,20 @@ def create_app(settings: Optional[Settings] = None, client: Any = None) -> FastA
         store.delete_session(session)
 
     def search_only(message: str, reason: str) -> Turn:
-        """Answer with matching passages instead of the model. Makes no OpenAI calls."""
+        """Answer with matching passages instead of the model. Calls no AI service."""
         sources = retriever.search(message, keywords_only=True)
         found = "These passages match your words best." if sources else "No passages match your words."
         return Turn(Reply(kind="search", text=f"{reason} {found}", citations=[]), sources, ["search_knowledge"])
 
     def answer(session: str, message: str) -> Turn:
-        if client is None:
-            return search_only(message, "AI answers are off because the server has no OpenAI API key.")
+        if agent is None:
+            return search_only(message, "AI answers are off because the server has no AI key.")
         try:
             return agent.run(session, message)
         except BudgetExceeded:
             return search_only(message, "The demo has reached its daily limit for AI answers.")
         except (OpenAIError, AgentError) as error:
-            reason, hint = why_unavailable(error)
+            reason, hint = why_unavailable(error, provider)
             # Never log the error's own text: it can echo the visitor's message.
             log.error("chat failed: %s (%s). %s", type(error).__name__, getattr(error, "code", None), hint)
             if reason is None:

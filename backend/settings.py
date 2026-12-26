@@ -19,6 +19,8 @@ def _origins() -> list[str]:
 
 @dataclass
 class Settings:
+    groq_api_key: str = field(default_factory=lambda: os.getenv("GROQ_API_KEY", "").strip(), repr=False)
+    groq_model: str = field(default_factory=lambda: os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b")
     openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", "").strip(), repr=False)
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL") or "gpt-5.6-terra")
     embedding_model: str = field(default_factory=lambda: os.getenv("EMBEDDING_MODEL") or "text-embedding-3-small")

@@ -54,7 +54,7 @@ def test_without_a_key_chat_returns_passages(make_client):
 
     body = ask("Which driver safety violations does Pasban track?")
     assert body["kind"] == "search"
-    assert "no OpenAI API key" in body["response"]
+    assert "no AI key" in body["response"]
     assert "pasban-fleet#core-product-features-driver-safety" in [s["id"] for s in body["sources"]]
     nothing = ask("zebra xylophone")
     assert nothing["sources"] == [] and "No passages" in nothing["response"]

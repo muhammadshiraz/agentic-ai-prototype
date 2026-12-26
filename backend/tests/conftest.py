@@ -9,11 +9,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 # Importing app.py builds the default app, so keep it away from real keys and data.
 os.environ["OPENAI_API_KEY"] = ""
+os.environ["GROQ_API_KEY"] = ""
 os.environ["DB_PATH"] = str(Path(__file__).parent / ".tmp" / "import.db")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import create_app  # noqa: E402
+from providers import Provider  # noqa: E402
 from settings import Settings  # noqa: E402
 
 
@@ -23,10 +25,6 @@ class FakeOpenAI:
     def __init__(self):
         self.script, self.requests = [], []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
-        self.embeddings = SimpleNamespace(create=self._embed)
-
-    def _embed(self, **_):
-        raise AssertionError("embeddings should not be used without an index")
 
     def _create(self, **request):
         self.requests.append(json.loads(json.dumps(request)))
@@ -42,8 +40,7 @@ class FakeOpenAI:
         self.script.append(SimpleNamespace(content=None, tool_calls=[call]))
 
     def reply(self, kind, text, citations=()):
-        content = json.dumps({"kind": kind, "text": text, "citations": list(citations)})
-        self.script.append(SimpleNamespace(content=content, tool_calls=None))
+        self.tool("reply", kind=kind, text=text, citations=list(citations))
 
 
 @pytest.fixture
@@ -58,7 +55,8 @@ def make_client(tmp_path, openai):
             openai_api_key="", db_path=str(tmp_path / "test.db"), allowed_origins=["https://site.example"],
             trust_proxy=False, **overrides,
         )
-        return TestClient(create_app(settings, client))
+        provider = Provider("OpenAI", client, "test-model", "none", "https://billing", "https://status")
+        return TestClient(create_app(settings, provider if client else None))
 
     return make
 
