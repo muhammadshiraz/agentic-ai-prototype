@@ -12,15 +12,18 @@ def say(api, headers, message="hello"):
 
 def test_one_visitors_chat_never_reaches_another(api, visitor, openai):
     alice, bob = visitor(), visitor()
+    openai.no_tool()
     openai.reply("chat", "Noted, Alice.")
     assert say(api, alice, "My secret is PINEAPPLE").status_code == 200
+    openai.no_tool()
     openai.reply("chat", "Hi Bob.")
     assert say(api, bob).status_code == 200
-    assert "PINEAPPLE" not in str(openai.requests[1]["messages"])
+    assert "PINEAPPLE" not in str(openai.requests[2:4])
     # Control: Alice's own next turn does include it, so the check above means something.
+    openai.no_tool()
     openai.reply("chat", "Hi again.")
     say(api, alice)
-    assert "PINEAPPLE" in str(openai.requests[2]["messages"])
+    assert "PINEAPPLE" in str(openai.requests[4]["messages"])
 
 
 def test_notes_and_traces_are_private(api, visitor, openai):
@@ -62,6 +65,7 @@ def test_deleting_a_session_erases_its_data(api, visitor, openai, tmp_path):
 
 def test_deleting_mid_reply_is_handled(api, visitor, openai):
     alice = visitor()
+    openai.no_tool()
     openai.reply("chat", "too late")
     late = openai.script.pop()
 

@@ -46,21 +46,22 @@ def test_a_full_turn_through_the_real_sdk_follows_groqs_rules(tmp_path):
         seen.append(body)
         assert request.url == "https://api.groq.com/openai/v1/chat/completions"
         assert request.headers["authorization"] == "Bearer test-groq-key"
-        assert "response_format" not in body, "Groq rejects tools with a reply format"
+        assert not ("tools" in body and "response_format" in body), "Groq rejects the two together"
         assert body["reasoning_effort"] in ("low", "medium", "high"), "gpt-oss has no 'none'"
         assert body["model"] == "openai/gpt-oss-120b"
         if len(seen) == 1:
-            name, args = "search_knowledge", {"query": "Pasban driver safety violations"}
+            args = json.dumps({"query": "Pasban driver safety violations"})
+            call = {"id": "c1", "type": "function", "function": {"name": "search_knowledge", "arguments": args}}
+            message = {"role": "assistant", "content": None, "reasoning": "hidden", "tool_calls": [call]}
         else:
             found = json.loads(body["messages"][-1]["content"])
-            name, args = "reply", {"kind": "answer", "text": "Speed and fatigue.", "citations": [found[0]["id"]]}
-        call = {"id": "c1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
-        message = {"role": "assistant", "content": None, "reasoning": "hidden", "tool_calls": [call]}
+            reply = {"kind": "answer", "text": "Speed and fatigue.", "citations": [found[0]["id"]]}
+            message = {"role": "assistant", "content": json.dumps(reply)}
         return httpx2.Response(
             200,
             json={
                 "id": "x", "object": "chat.completion", "created": 0, "model": body["model"],
-                "choices": [{"index": 0, "finish_reason": "tool_calls", "message": message}],
+                "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
             },
         )

@@ -5,7 +5,7 @@ import openai as sdk
 import pytest
 from openai import OpenAIError
 
-from agent import MAX_STEPS, NOT_FOUND, tool_schemas
+from agent import MAX_STEPS, NOT_FOUND, REPLY_FORMAT, parse_reply, tool_schemas
 
 QUESTION = "Which CMS runs the yacht booking site?"
 
@@ -38,26 +38,47 @@ def test_unsupported_answer_becomes_a_refusal(api, visitor, openai, kind, citati
 
 
 def test_answer_without_searching_is_refused(api, visitor, openai):
+    openai.no_tool()
     openai.reply("answer", "Canberra.", ["book-that-boat#my-role"])
-    assert ask(api, visitor(), "Capital of Australia?").json()["kind"] == "not_found"
+    body = ask(api, visitor(), "Capital of Australia?").json()
+    assert body["kind"] == "not_found" and "unchecked text" not in str(body)
 
 
 def test_unknown_tool_and_bad_arguments_do_not_crash(api, visitor, openai):
     openai.tool("delete_everything")
     openai.tool("search_knowledge", wrong="field")
+    openai.script = [SimpleNamespace(content=None, tool_calls=[s.tool_calls[0] for s in openai.script])]
     openai.reply("not_found", "")
     body = ask(api, visitor()).json()
     assert body["tools"] == ["unknown", "search_knowledge"]
     assert "invalid arguments" in openai.requests[-1]["messages"][-1]["content"]
 
 
-def test_tool_loop_stops(api, visitor, openai):
+def test_model_can_search_again_with_other_words(api, visitor, openai):
+    openai.tool("search_knowledge", query="zebra")
+    openai.reply("not_found", "", search_again="vessel taxonomy collections")
+    openai.reply("answer", "Boat types.", ["book-that-boat#payload-cms-implementation-key-cms-collections"])
+    body = ask(api, visitor()).json()
+    assert body["kind"] == "answer"
+    assert body["tools"] == ["search_knowledge", "search_knowledge"]
+    assert "Reusable vessel taxonomy" in openai.requests[2]["messages"][-1]["content"]
+
+
+def test_searching_again_stops(api, visitor, openai):
+    openai.tool("search_knowledge", query="yacht")
     for _ in range(MAX_STEPS + 3):
-        openai.tool("search_knowledge", query="yacht")
-    assert ask(api, visitor()).status_code == 502
+        openai.reply("not_found", "", search_again="yacht")
+    assert ask(api, visitor()).json()["kind"] == "not_found"
     assert len(openai.requests) == MAX_STEPS
-    assert openai.requests[0]["tool_choice"] == "required"
-    assert openai.requests[-1]["tool_choice"]["function"]["name"] == "reply"
+
+
+def test_tools_and_an_enforced_format_never_share_a_request(api, visitor, openai):
+    openai.tool("search_knowledge", query="yacht")
+    openai.reply("not_found", "")
+    ask(api, visitor())
+    first, second = openai.requests
+    assert "tools" in first and "response_format" not in first
+    assert "response_format" in second and "tools" not in second
 
 
 def test_provider_errors_are_not_leaked(api, visitor, openai):
@@ -106,37 +127,47 @@ def test_a_rejected_request_is_an_error_not_a_search(api, visitor, openai):
     assert "sk-123" not in response.text
 
 
-def test_plain_text_is_an_error_not_an_answer(api, visitor, openai):
-    openai.script.append(SimpleNamespace(content="Trust me, it is Payload.", tool_calls=None))
+def plain(text):
+    return SimpleNamespace(content=text, tool_calls=None)
+
+
+def test_plain_text_is_never_shown(api, visitor, openai):
+    openai.tool("search_knowledge", query="yacht")
+    openai.script.append(plain("Trust me, it is Payload."))
+    openai.reply("not_found", "")
+    assert ask(api, visitor()).json()["response"] == NOT_FOUND
+
+
+def test_model_that_never_sends_json_is_an_error(api, visitor, openai):
+    openai.script = [plain("no")] * MAX_STEPS
     assert ask(api, visitor()).status_code == 502
 
 
-def test_malformed_reply_is_sent_back_for_correction(api, visitor, openai):
-    openai.tool("reply", kind="answer")
-    openai.reply("not_found", "")
-    assert ask(api, visitor()).json()["kind"] == "not_found"
-    assert "valid arguments" in openai.requests[1]["messages"][-1]["content"]
-
-
-def test_reply_sent_together_with_a_search_must_wait_for_the_results(api, visitor, openai):
-    openai.tool("search_knowledge", query="yacht")
-    openai.reply("answer", "Guess.", ["book-that-boat#my-role"])
-    both = [step.tool_calls[0] for step in openai.script]
-    openai.script = [SimpleNamespace(content=None, tool_calls=both)]
-    openai.reply("not_found", "")
-    body = ask(api, visitor()).json()
-    assert body["kind"] == "not_found" and body["tools"] == ["search_knowledge"]
-    assert len(openai.requests) == 2
-
-
-def test_groq_malformed_tool_call_is_retried(api, visitor, openai):
-    openai.script.append(api_error(sdk.BadRequestError, 400, code="tool_use_failed"))
+@pytest.mark.parametrize("code", ["tool_use_failed", "output_parse_failed"])
+def test_groq_unreadable_output_is_retried(api, visitor, openai, code):
+    openai.script.append(api_error(sdk.BadRequestError, 400, code=code))
+    openai.no_tool()
     openai.reply("chat", "Hello.")
     assert ask(api, visitor(), "hi").json()["response"] == "Hello."
 
 
+@pytest.mark.parametrize(
+    "content, kind",
+    [
+        ('{"kind": "chat", "text": "hi", "citations": []}', "chat"),
+        ('{"kind": "search", "text": "hi", "citations": []}', None),
+        ('{"kind": "chat"}', None),
+        ("}{", None),
+        ("", None),
+    ],
+)
+def test_parse_reply(content, kind):
+    reply = parse_reply(content)
+    assert (reply.kind if reply else None) == kind
+
+
 def test_tool_schemas_meet_strict_mode_rules():
-    for tool in tool_schemas():
-        schema = tool["function"]["parameters"]
+    schemas = [t["function"]["parameters"] for t in tool_schemas()] + [REPLY_FORMAT["json_schema"]["schema"]]
+    for schema in schemas:
         assert schema["additionalProperties"] is False
         assert schema["required"] == list(schema["properties"])

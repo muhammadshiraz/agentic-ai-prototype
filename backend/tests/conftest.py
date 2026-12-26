@@ -39,8 +39,12 @@ class FakeOpenAI:
         call = SimpleNamespace(id="call_1", function=SimpleNamespace(name=name, arguments=json.dumps(args)))
         self.script.append(SimpleNamespace(content=None, tool_calls=[call]))
 
-    def reply(self, kind, text, citations=()):
-        self.tool("reply", kind=kind, text=text, citations=list(citations))
+    def no_tool(self):
+        self.script.append(SimpleNamespace(content="unchecked text", tool_calls=None))
+
+    def reply(self, kind, text, citations=(), search_again=""):
+        content = json.dumps({"kind": kind, "text": text, "citations": list(citations), "search_again": search_again})
+        self.script.append(SimpleNamespace(content=content, tool_calls=None))
 
 
 @pytest.fixture

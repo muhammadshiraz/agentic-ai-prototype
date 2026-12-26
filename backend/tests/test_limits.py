@@ -7,6 +7,7 @@ def test_chat_rate_limit_is_per_session(make_client, openai):
     codes = []
     for headers in (first, first, first, second):
         openai.script.clear()
+        openai.no_tool()
         openai.reply("chat", "hi")
         codes.append(api.post("/api/chat", json={"message": "hi"}, headers=headers).status_code)
     assert codes == [200, 200, 429, 200]

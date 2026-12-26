@@ -9,9 +9,9 @@ FastAPI on the backend, React on the frontend, and either Groq or OpenAI for the
 ## What happens when you ask something
 
 1. The browser opens a private session and gets a random token. The server stores only a hash of it.
-2. The model decides which tool to call: `search_knowledge`, `save_note` or `list_notes`. It gets at most five steps.
+2. The model decides which tool to call: `search_knowledge`, `save_note` or `list_notes`. If the first search misses, it can search again with other words. Each question gets at most four model calls.
 3. `search_knowledge` ranks 115 passages taken from six public READMEs and returns the best four.
-4. The model sends its reply through a `reply` tool with fixed fields, including the ids of the passages it relied on.
+4. The model replies with a small JSON object that includes the ids of the passages it relied on.
 5. The server checks those ids against what was actually retrieved in that turn. **An answer with no real source is replaced by a refusal**, whatever the model wrote.
 
 ### When the AI is unavailable
