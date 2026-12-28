@@ -1,0 +1,22 @@
+[
+  {"q": "How can guests be told where the boat will stop along the way?", "expect": ["book-that-boat#dynamic-pricing-routes-and-extras-routes", "book-that-boat#payload-cms-implementation-key-cms-collections"]},
+  {"q": "How many steps are there to request a charter?", "expect": ["book-that-boat#frontend-features-booking-enquiry-flow"]},
+  {"q": "What did he do to help the yacht site show up in Google?", "expect": ["book-that-boat#performance-seo-seo-work"]},
+  {"q": "Why did he pick Next.js for the yacht project?", "expect": ["book-that-boat#key-engineering-decisions-why-next-js"]},
+  {"q": "Can office staff update boat listings without a developer?", "expect": ["book-that-boat#cms-value", "book-that-boat#key-engineering-decisions-why-cms-driven-content", "book-that-boat#business-problem"]},
+  {"q": "What does the yacht website show when something fails to load?", "expect": ["book-that-boat#api-data-fetching-error-handling"]},
+  {"q": "What was his position on the Folionomics project?", "expect": ["folionomics#my-role"]},
+  {"q": "How do people log in to the crypto dashboard?", "expect": ["folionomics#core-product-features-wallet-authentication", "folionomics#my-role", "folionomics#project-overview"]},
+  {"q": "Does the crypto app handle payments for its plans?", "expect": ["folionomics#core-product-features-profile-credits-subscriptions"]},
+  {"q": "Can I see NFTs in Folionomics?", "expect": ["folionomics#project-overview", "folionomics#core-product-features-portfolio-dashboard", "folionomics#core-product-features-wallet-bundles", "folionomics#product-walkthrough-4-assets-protocols-nfts-transactions"]},
+  {"q": "What was his job title on the fleet app?", "expect": ["pasban-fleet#my-role"]},
+  {"q": "Do drivers take tests in the Pasban app?", "expect": ["pasban-fleet#core-product-features-quiz-training", "pasban-fleet#product-walkthrough-5-quiz-training-workflow"]},
+  {"q": "Does the fleet app work on both iPhone and Android?", "expect": ["pasban-fleet#my-role"]},
+  {"q": "Which programming language is the Pasban app written in?", "expect": ["pasban-fleet#tech-stack"]},
+  {"q": "What kinds of users can sign in to Pasban?", "expect": ["pasban-fleet#core-product-features-authentication-role-based-access", "pasban-fleet#product-walkthrough-1-role-based-mobile-experience", "pasban-fleet#my-role"]},
+  {"q": "Which paper does the CLIP experiment reproduce?", "expect": ["clip-sae#seed-stability-of-sparse-autoencoder-concepts-in-clip", "clip-sae#differences-from-the-authors-implementation"]},
+  {"q": "Can I reuse the Oxhain code in my own product?", "expect": ["oxhain#source-rights-and-permitted-use"]},
+  {"q": "Where is he based?", "expect": ["profile#muhammad-shiraz-senior-software-engineer-ai-engineer"]},
+  {"q": "How long has he been working as a developer?", "expect": ["profile#about"]},
+  {"q": "What did he study at university?", "expect": ["profile#research-machine-learning"]}
+]

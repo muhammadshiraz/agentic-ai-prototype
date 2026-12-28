@@ -125,8 +125,9 @@ def create_app(settings: Optional[Settings] = None, provider: Optional[Provider]
             return search_only(message, "The demo has reached its daily limit for AI answers.")
         except (OpenAIError, AgentError) as error:
             reason, hint = why_unavailable(error, provider)
-            # Never log the error's own text: it can echo the visitor's message.
-            log.error("chat failed: %s (%s). %s", type(error).__name__, getattr(error, "code", None), hint)
+            # Never log a provider's error text: it can echo the visitor's message.
+            detail = str(error) if isinstance(error, AgentError) else getattr(error, "code", None)
+            log.error("chat failed: %s (%s). %s", type(error).__name__, detail, hint)
             if reason is None:
                 raise HTTPException(502, "The model could not produce a reply. Please try again.")
             return search_only(message, reason)

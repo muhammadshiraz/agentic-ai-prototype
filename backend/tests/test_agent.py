@@ -6,6 +6,7 @@ import pytest
 from openai import OpenAIError
 
 from agent import MAX_STEPS, NOT_FOUND, REPLY_FORMAT, parse_reply, tool_schemas
+from retrieval import RESULTS
 
 QUESTION = "Which CMS runs the yacht booking site?"
 
@@ -113,7 +114,7 @@ def test_when_openai_is_unavailable_chat_returns_passages(api, visitor, openai, 
     response = ask(api, visitor())
     body = response.json()
     assert response.status_code == 200
-    assert body["kind"] == "search" and len(body["sources"]) == 4
+    assert body["kind"] == "search" and len(body["sources"]) == RESULTS
     assert reason in body["response"]
     assert "sk-123" not in response.text + caplog.text
     assert QUESTION not in caplog.text
@@ -138,12 +139,30 @@ def test_plain_text_is_never_shown(api, visitor, openai):
     assert ask(api, visitor()).json()["response"] == NOT_FOUND
 
 
-def test_model_that_never_sends_json_is_an_error(api, visitor, openai):
-    openai.script = [plain("no")] * MAX_STEPS
+def test_model_that_never_sends_json_is_an_error_with_a_logged_reason(api, visitor, openai, caplog):
+    openai.script = [plain("private words")] * MAX_STEPS
     assert ask(api, visitor()).status_code == 502
+    assert "unreadable reply, finish_reason=" in caplog.text
+    assert "private words" not in caplog.text and QUESTION not in caplog.text
 
 
-@pytest.mark.parametrize("code", ["tool_use_failed", "output_parse_failed"])
+def test_repeated_tool_failures_fall_back_to_searching_the_question(api, visitor, openai):
+    openai.script = [api_error(sdk.BadRequestError, 400, code="tool_use_failed") for _ in range(2)]
+    openai.reply("answer", "Payload CMS.", ["book-that-boat#cms-value"])
+    body = ask(api, visitor()).json()
+    assert body["kind"] == "answer" and body["tools"] == ["search_knowledge"]
+    assert "book-that-boat#cms-value" in openai.requests[2]["messages"][-1]["content"]
+
+
+def test_model_is_told_which_sections_exist(api, visitor, openai):
+    openai.no_tool()
+    openai.reply("chat", "Hi.")
+    ask(api, visitor(), "hi")
+    system = openai.requests[0]["messages"][0]["content"]
+    assert "Pasban fleet and telematics case study:" in system and "My Role" in system
+
+
+@pytest.mark.parametrize("code", ["tool_use_failed", "output_parse_failed", "json_validate_failed"])
 def test_groq_unreadable_output_is_retried(api, visitor, openai, code):
     openai.script.append(api_error(sdk.BadRequestError, 400, code=code))
     openai.no_tool()

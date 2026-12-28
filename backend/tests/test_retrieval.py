@@ -1,6 +1,6 @@
 import json
 
-from retrieval import Chunk, Retriever, fingerprint, load_chunks
+from retrieval import Chunk, Retriever, expand, fingerprint, load_chunks, tokenize
 
 
 def make_chunks():
@@ -62,3 +62,14 @@ def test_embedding_outage_falls_back_to_keywords(tmp_path):
         raise TimeoutError
 
     assert [c.id for c in Retriever(chunks, broken, "m", tmp_path / "i.json").search("boat")] == ["d#0"]
+
+
+def test_synonyms_count_for_less_than_the_visitors_own_words():
+    weights = expand(tokenize("job"))
+    assert weights["job"] == 1.0
+    assert 0 < weights[tokenize("role")[0]] < 1.0
+
+
+def test_synonym_finds_a_passage_that_shares_no_words():
+    chunks = make_chunks() + [Chunk("d#role", "d", "Doc", "Duties", "https://x", "Role: engineer")]
+    assert [c.id for c in Retriever(chunks).search("job")] == ["d#role"]

@@ -10,7 +10,7 @@
     {"q": "Which database sits behind the boat platform?", "expect": ["book-that-boat#tech-stack"]},
     {"q": "Is the real source code for Book That Boat available?", "expect": ["book-that-boat#source-code-review-scope", "profile#selected-work"]},
     {"q": "Which blockchains' addresses can Folionomics recognise?", "expect": ["folionomics#web3-portfolio-logic-wallet-and-chain-logic", "folionomics#core-product-features-address-wallet-management", "folionomics#my-role"]},
-    {"q": "How can a user share their crypto portfolio without revealing balances?", "expect": ["folionomics#core-product-features-sharing-public-discovery", "folionomics#web3-portfolio-logic-sharing-privacy"]},
+    {"q": "How can a user share their crypto portfolio without revealing balances?", "expect": ["folionomics#core-product-features-sharing-public-discovery", "folionomics#product-walkthrough-5-share-links-public-views", "folionomics#web3-portfolio-logic-sharing-privacy"]},
     {"q": "Do Folionomics share links expire?", "expect": ["folionomics#core-product-features-sharing-public-discovery", "folionomics#web3-portfolio-logic-sharing-privacy"]},
     {"q": "Which charting libraries were used in the crypto dashboard?", "expect": ["folionomics#tech-stack", "folionomics#performance-reliability-security-performance"]},
     {"q": "What are wallet bundles?", "expect": ["folionomics#core-product-features-wallet-bundles", "folionomics#project-overview"]},

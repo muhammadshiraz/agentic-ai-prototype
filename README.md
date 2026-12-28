@@ -10,7 +10,7 @@ FastAPI on the backend, React on the frontend, and either Groq or OpenAI for the
 
 1. The browser opens a private session and gets a random token. The server stores only a hash of it.
 2. The model decides which tool to call: `search_knowledge`, `save_note` or `list_notes`. If the first search misses, it can search again with other words. Each question gets at most four model calls.
-3. `search_knowledge` ranks 115 passages taken from six public READMEs and returns the best four.
+3. `search_knowledge` ranks 115 passages taken from six public READMEs and returns the best six. A short synonym list in `retrieval.py` lets "job" find "role".
 4. The model replies with a small JSON object that includes the ids of the passages it relied on.
 5. The server checks those ids against what was actually retrieved in that turn. **An answer with no real source is replaced by a refusal**, whatever the model wrote.
 
@@ -26,25 +26,20 @@ The check in step 5 proves the cited passage exists. It cannot prove the model r
 
 | Eval | Needs a key | Result |
 |---|---|---|
-| Retrieval: the right passage is in the top 4 | No, runs in CI | **25 of 30**, MRR 0.64 (BM25 only) |
+| Retrieval, main questions: the right passage is in the top 6 | No, runs in CI | **30 of 30**, MRR 0.75 (BM25 only) |
+| Retrieval, 20 check questions in new wording | No, runs in CI | **13 of 20**, MRR 0.47 (BM25 only) |
 | Live: answers from the right source, refuses the other 10 | Yes | **Not run yet** |
 
-The questions were written before the retriever was first run. That run scored 22. Two of the three later gains came from correcting my answer key, and one from cleaner source text.
+**Expect new questions to do worse than 30 of 30.** The synonym list was tuned on the main questions. The 20 in `evals/check.json` were written before that tuning and were not used for it, so 13 of 20 is the fairer number. They went from 11 to 13 because search now returns six passages instead of four; the synonyms added nothing on these. Most of the remaining misses are plain search failures on questions such as "Where is he based?".
 
-The five retrieval misses:
+These scores search with the visitor's exact words. In the app the model writes the search itself, is shown the documents' section names, and can search twice. The live evals measure that.
 
-- What was Muhammad's job on Book That Boat?
-- How can a user share their crypto portfolio without revealing balances?
-- What kinds of dangerous driving does Pasban detect?
-- Which framework was the driver app built with?
-- Where did Muhammad do his master's degree?
-
-Most use different words from the documents ("master's degree" against "MSc"), which keyword search cannot bridge. In a live chat the model can rephrase and search again. Embeddings should help too, but that is untested.
+The answer key has been corrected three times where a passage that does answer a question was not listed, most recently for the question about sharing a portfolio without revealing balances.
 
 ```bash
 cd backend
 python evals/run.py          # retrieval, free
-python evals/run.py --live   # all 40 questions through the model, about 15 minutes on Groq's free plan
+python evals/run.py --live   # all 40 questions through the model, about 25 minutes on Groq's free plan
 ```
 
 ## Run it

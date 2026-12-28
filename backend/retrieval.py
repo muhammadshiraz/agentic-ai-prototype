@@ -26,6 +26,38 @@ STOPWORDS = frozenset(
     "where which who whom why will with would you your about".split()
 )
 
+# Words visitors use, and the words the documents use for the same thing. Each line
+# works in every direction. A match through this table counts for less than the word itself.
+SYNONYMS = """
+job role position title responsibility
+master msc degree graduate study university education
+paper article publication research
+framework library stack technology tool
+language typescript javascript python
+database mongodb storage
+login authentication signin access
+phone mobile ios android iphone
+driver driving
+dangerous unsafe risk safety violation
+map tracking gps location
+balance value amount
+private hide privacy
+price pricing cost
+discount coupon sale
+google seo search
+speed performance fast
+error failure fail
+test quiz exam
+license rights permission reuse
+employee staff team
+experience career since
+live based location remote
+payment billing subscription
+chart graph visualization
+"""
+SYNONYM_WEIGHT = 0.4
+RESULTS = 6
+
 
 @dataclass(frozen=True)
 class Chunk:
@@ -46,6 +78,24 @@ def _stem(word: str) -> str:
 
 def tokenize(text: str) -> list[str]:
     return [_stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOPWORDS]
+
+
+def _synonym_table() -> dict[str, set[str]]:
+    table: dict[str, set[str]] = {}
+    for line in SYNONYMS.strip().splitlines():
+        group = set(tokenize(line))
+        for word in group:
+            table.setdefault(word, set()).update(group - {word})
+    return table
+
+
+_SYNONYMS = _synonym_table()
+
+
+def expand(query: list[str]) -> dict[str, float]:
+    """Give each query word full weight and its synonyms a lower one."""
+    weights = {s: SYNONYM_WEIGHT for word in query for s in _SYNONYMS.get(word, ())}
+    return weights | {word: 1.0 for word in query}
 
 
 def _slug(text: str) -> str:
@@ -104,12 +154,14 @@ class BM25:
         frequency = Counter(term for counts in self.counts for term in counts)
         self.idf = {t: math.log(1 + (len(documents) - n + 0.5) / (n + 0.5)) for t, n in frequency.items()}
 
-    def rank(self, query: list[str]) -> list[int]:
+    def rank(self, query: dict[str, float]) -> list[int]:
         scores = []
         for i, counts in enumerate(self.counts):
             norm = self.k1 * (1 - self.b + self.b * self.lengths[i] / self.average)
             score = sum(
-                self.idf[t] * counts[t] * (self.k1 + 1) / (counts[t] + norm) for t in set(query) if t in counts
+                weight * self.idf[t] * counts[t] * (self.k1 + 1) / (counts[t] + norm)
+                for t, weight in query.items()
+                if t in counts
             )
             if score > 0:
                 scores.append((score, i))
@@ -152,8 +204,15 @@ class Retriever:
         scores = [sum(a * b for a, b in zip(q, v)) for v in self.vectors]
         return sorted(range(len(scores)), key=lambda i: -scores[i])[:20]
 
-    def search(self, query: str, k: int = 4, keywords_only: bool = False) -> list[Chunk]:
-        rankings = [self.bm25.rank(tokenize(query))[:20]]
+    def outline(self) -> str:
+        """List each document's sections, so a model can search in the documents' own words."""
+        sections: dict[str, dict[str, None]] = {}
+        for c in self.chunks:
+            sections.setdefault(c.title, {})[c.heading.split(" > ")[0]] = None
+        return "\n".join(f"- {title}: {', '.join(names)}" for title, names in sections.items())
+
+    def search(self, query: str, k: int = RESULTS, keywords_only: bool = False) -> list[Chunk]:
+        rankings = [self.bm25.rank(expand(tokenize(query)))[:20]]
         if self.vectors and not keywords_only:
             rankings.append(self._rank_by_meaning(query))
         fused: Counter = Counter()

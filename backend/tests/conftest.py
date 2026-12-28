@@ -33,7 +33,7 @@ class FakeOpenAI:
             step = step(request)
         if isinstance(step, Exception):
             raise step
-        return SimpleNamespace(choices=[SimpleNamespace(message=step)], usage=SimpleNamespace(total_tokens=10))
+        return SimpleNamespace(choices=[SimpleNamespace(message=step, finish_reason="stop")], usage=SimpleNamespace(total_tokens=10))
 
     def tool(self, name, **args):
         call = SimpleNamespace(id="call_1", function=SimpleNamespace(name=name, arguments=json.dumps(args)))
