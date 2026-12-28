@@ -28,11 +28,17 @@ The check in step 5 proves the cited passage exists. It cannot prove the model r
 |---|---|---|
 | Retrieval, main questions: the right passage is in the top 6 | No, runs in CI | **30 of 30**, MRR 0.75 (BM25 only) |
 | Retrieval, 20 check questions in new wording | No, runs in CI | **13 of 20**, MRR 0.47 (BM25 only) |
-| Live: answers from the right source, refuses the other 10 | Yes | **Not run yet** |
+| Live, 30 answerable questions: the reply cites a right source | Yes | **30 of 30** |
+| Live, 10 questions with no answer: the reply refuses | Yes | **10 of 10** |
 
 **Expect new questions to do worse than 30 of 30.** The synonym list was tuned on the main questions. The 20 in `evals/check.json` were written before that tuning and were not used for it, so 13 of 20 is the fairer number. They went from 11 to 13 because search now returns six passages instead of four; the synonyms added nothing on these. Most of the remaining misses are plain search failures on questions such as "Where is he based?".
 
 These scores search with the visitor's exact words. In the app the model writes the search itself, is shown the documents' section names, and can search twice. The live evals measure that.
+
+The live result is one complete run on 28 December 2026 with `openai/gpt-oss-120b` on Groq and BM25 search. It took 82 model requests and 109,866 tokens. Read it with care:
+
+- **It is not a test on unseen questions.** Search and the prompt were improved after an earlier, unfinished run on these same questions, which scored 8 of 12. The 20 check questions have not been run live.
+- **A right source does not mean every sentence is right.** The 30 answers were also compared with their cited passages, by an AI assistant. 28 held up. The one on heavy charts credits them with a loading method the document describes for protocol lists, and the one on the fleet map gives a benefit its sources do not state.
 
 The answer key has been corrected three times where a passage that does answer a question was not listed, most recently for the question about sharing a portfolio without revealing balances.
 
