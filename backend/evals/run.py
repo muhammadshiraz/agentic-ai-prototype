@@ -44,7 +44,7 @@ def retrieval(minimum: int) -> bool:
 def live(fresh: bool, only: str) -> bool:
     from openai import RateLimitError
 
-    from agent import NOT_TOLD, REPLY_FORMAT, SYSTEM_PROMPT, Agent, tool_schemas
+    from agent import NOT_TOLD, REPLY_FORMAT, SYSTEM_PROMPT, TOOL_PROMPT, Agent, tool_schemas
     from providers import connect
     from settings import load_settings
     from store import Store
@@ -69,7 +69,7 @@ def live(fresh: bool, only: str) -> bool:
     # Answers are saved as they arrive, so a run cut short by a daily limit can
     # continue later. Changing the model, prompt, tools, documents or questions
     # starts again, because mixed answers would not be one honest score.
-    setup = [provider.model, retriever.mode, SYSTEM_PROMPT, REPLY_FORMAT, SYNONYMS, RESULTS, tool_schemas(), fingerprint(retriever.chunks), cases]
+    setup = [provider.model, retriever.mode, TOOL_PROMPT, SYSTEM_PROMPT, REPLY_FORMAT, SYNONYMS, RESULTS, tool_schemas(), fingerprint(retriever.chunks), cases]
     setup_id = hashlib.sha256(json.dumps(setup).encode()).hexdigest()
     saved = json.loads(progress.read_text(encoding="utf-8")) if progress.exists() else {}
     if fresh or saved.get("setup") != setup_id:

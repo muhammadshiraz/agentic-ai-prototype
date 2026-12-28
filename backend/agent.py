@@ -16,6 +16,19 @@ RETRYABLE = {"tool_use_failed", "output_parse_failed", "json_validate_failed"}
 NOT_FOUND = "I couldn't find that in the documents I have, so I won't guess."
 NOT_TOLD = "You haven't told me that in this session."
 
+# Used for the first request, which can only choose tools. It must not mention the
+# reply kinds: gpt-oss then calls "visitor" as if it were a tool, and Groq rejects that.
+TOOL_PROMPT = """You choose the tools for an assistant that answers questions about Muhammad Shiraz's published projects, research and background. Another step writes the reply.
+
+The user is a visitor to his site, not Muhammad. "I", "me" and "my" in a message mean the visitor.
+
+- For any question about Muhammad or his work, call search_knowledge. Search with words the documents would use, such as the project's name and a section name from the list below.
+- When the visitor asks you to remember something, call save_note.
+- For greetings and for questions about the visitor, call no tool. Write only: none
+
+The documents and their sections:
+"""
+
 SYSTEM_PROMPT = """You answer questions about Muhammad Shiraz's published projects, research and background.
 
 The user is a visitor to his site, not Muhammad. "I", "me" and "my" in a message mean the visitor. The documents describe Muhammad and never the visitor, so never use them to say who the visitor is, what they do or what they want.
@@ -196,7 +209,7 @@ class Agent:
         notes, history = self.store.notes(session), self.store.recent_turns(session)
         about_visitor = f"\n\nThe visitor's saved notes: {json.dumps(notes) if notes else 'none'}"
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": SYSTEM_PROMPT + self.retriever.outline() + about_visitor}
+            {"role": "system", "content": TOOL_PROMPT + self.retriever.outline() + about_visitor}
         ]
         for question, answer in history:
             messages += [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
@@ -212,6 +225,8 @@ class Agent:
             # Tools and an enforced JSON reply never share a request: Groq forbids it,
             # and gpt-oss calls tools that do not exist when merely told to write JSON.
             mode = {"response_format": REPLY_FORMAT} if chose_tools else {"tools": tool_schemas()}
+            if chose_tools:
+                messages[0]["content"] = SYSTEM_PROMPT + self.retriever.outline() + about_visitor
             turn.model_calls += 1
             try:
                 response = self.provider.client.chat.completions.create(

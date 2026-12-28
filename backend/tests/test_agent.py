@@ -222,3 +222,14 @@ def test_one_visitors_notes_are_not_shown_to_the_model_for_another(api, visitor,
     openai.reply("chat", "Hi.")
     ask(api, bob, "hi")
     assert "PINEAPPLE" not in str(openai.requests[2:])
+
+
+def test_reply_kinds_are_not_mentioned_while_choosing_tools(api, visitor, openai):
+    # gpt-oss calls a reply kind as if it were a tool, and Groq rejects the request.
+    openai.no_tool()
+    openai.reply("visitor", "")
+    ask(api, visitor(), "What am I hiring for?")
+    choosing, replying = (request["messages"][0]["content"] for request in openai.requests)
+    kinds = REPLY_FORMAT["json_schema"]["schema"]["properties"]["kind"]["enum"]
+    assert all(f'"{kind}"' in replying and f'"{kind}"' not in choosing for kind in kinds)
+    assert "Pasban" in choosing and "saved notes: none" in choosing

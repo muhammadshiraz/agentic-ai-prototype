@@ -37,7 +37,7 @@ The check in step 5 proves the cited passage exists. It cannot prove the model r
 
 These scores search with the visitor's exact words. In the app the model writes the search itself, is shown the documents' section names, and can search twice. The live evals measure that.
 
-**The 30 of 30 and 10 of 10 are from before the latest prompt change and need a rerun.** That change fixed two bugs the 40 questions had missed: the app could not repeat a saved note, and it described a visitor using the profile in the documents. The 5 visitor questions were written with the fix and run after it, so they show that the bugs are gone, not how the app does on unseen questions.
+**All three live results are from before the latest prompt changes and need a rerun.** The first change fixed two bugs the 40 questions had missed: the app could not repeat a saved note, and it described a visitor using the profile in the documents. The 5 visitor questions were written with the fix and run after it, so they show that the bugs are gone, not how the app does on unseen questions. A second change gave the tool-choosing request its own shorter prompt, because the model kept calling a reply type as if it were a tool.
 
 The 40-question live result is one complete run on 28 December 2026 with `openai/gpt-oss-120b` on Groq and BM25 search. It took 82 model requests and 109,866 tokens. Read it with care:
 
