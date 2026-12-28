@@ -76,6 +76,8 @@ cd backend
 python -m pytest
 ```
 
+They run on SQLite. Set `TEST_DATABASE_URL` to a Postgres server to run them on Postgres too, as CI does. Each Postgres test creates its own schema and drops it afterwards.
+
 ### Groq or OpenAI
 
 If `GROQ_API_KEY` is set, the app uses Groq with `openai/gpt-oss-120b`. Otherwise it uses `OPENAI_API_KEY`. Set `GROQ_MODEL` or `OPENAI_MODEL` to change the model.
@@ -108,13 +110,13 @@ Every route except the first two needs `Authorization: Bearer <token>`.
 ## Limits and privacy
 
 - 10 messages a minute per session, 20 new sessions an hour per address, 500 model calls a day in total. All are set in `.env`.
-- Sessions end after two hours without use. Their data is erased the next time anyone starts a session.
+- Sessions end after two hours without use. Their data is erased the next time anyone starts a session. A hosted database can keep deleted rows in its restore history for longer: on Neon's free plan, up to six hours.
 - Measurements record time, tokens and tool names, never message text.
 - When AI answers are on, messages are sent to Groq or OpenAI to produce the reply. On Groq, turn on Zero Data Retention in the console's Data Controls.
 
 ## Before deploying
 
-- **Serverless storage.** Sessions and limits live in SQLite. On Vercel that means `/tmp`, which each instance keeps separately and loses on restart. Visitors may be asked to start again, and the daily cap applies per instance. Move `store.py` to a shared database first, or host the backend on a single server.
+- **Storage.** Set `DATABASE_URL` to a Postgres database, such as one on Neon's free plan. The tables are created on first use. Without it, sessions and limits live in a SQLite file. That suits a single server, but on Vercel each instance would keep its own copy in `/tmp` and lose it on restart. `GET /` reports which storage is in use.
 - **Spending.** If you use a paid account, set a hard budget with the provider as well. The daily cap here is a second line of defence.
 - **Order.** The new frontend and backend must be released together, because the API changed.
 - **CORS.** Set `ALLOWED_ORIGINS` to your frontend's address.
@@ -128,7 +130,7 @@ backend/
   agent.py          tool loop and citation check
   providers.py      Groq and OpenAI connections
   retrieval.py      passages, BM25, optional embeddings
-  store.py          sessions, notes, measurements, rate limits
+  store.py          sessions, notes, measurements, rate limits (SQLite or Postgres)
   knowledge/        the documents it answers from
   evals/            40 questions and the runner
   tests/

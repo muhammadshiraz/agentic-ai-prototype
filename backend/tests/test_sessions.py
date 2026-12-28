@@ -1,4 +1,3 @@
-import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -50,17 +49,16 @@ def test_old_public_memory_routes_are_gone(api, path):
     assert api.get(path).status_code == 404
 
 
-def test_deleting_a_session_erases_its_data(api, visitor, openai, tmp_path):
+def test_deleting_a_session_erases_its_data(api, visitor, openai, stored):
     alice = visitor()
     openai.tool("save_note", key="k", value="v")
     openai.reply("chat", "ok")
     say(api, alice)
+    kept = ("sessions", "turns", "notes", "traces")
+    assert all(stored(api)[table] for table in kept)
     assert api.delete("/api/session", headers=alice).status_code == 204
     assert api.get("/api/session", headers=alice).status_code == 401
-    db = sqlite3.connect(tmp_path / "test.db")
-    for table in ("sessions", "turns", "notes", "traces"):
-        assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
-    db.close()
+    assert not any(stored(api)[table] for table in kept)
 
 
 def test_deleting_mid_reply_is_handled(api, visitor, openai):
@@ -83,8 +81,9 @@ def test_expired_session_is_rejected(make_client):
     assert api.get("/api/session", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
-def test_token_is_not_stored_in_plain_text(api, tmp_path):
+def test_token_is_not_stored_in_plain_text(api, tmp_path, stored):
     token = api.post("/api/session").json()["token"]
+    assert len(stored(api)["sessions"]) == 1 and token not in str(stored(api))
     assert not any(token.encode() in f.read_bytes() for f in tmp_path.iterdir())
 
 

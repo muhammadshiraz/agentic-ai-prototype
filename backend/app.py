@@ -1,10 +1,11 @@
 import logging
-import sqlite3
+import os
 import time
 from typing import Annotated, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from openai import (
     APIConnectionError,
@@ -21,11 +22,10 @@ from agent import Agent, AgentError, BudgetExceeded, Reply, Turn
 from providers import Provider, connect
 from retrieval import Retriever
 from settings import Settings, load_settings
-from store import Store, digest
+from store import DAY, SessionGone, StorageUnavailable, digest, open_store
 
 log = logging.getLogger("agent")
 bearer = HTTPBearer(auto_error=False)
-DAY = 86400
 
 
 class ChatRequest(BaseModel):
@@ -57,7 +57,9 @@ def why_unavailable(error: Exception, provider: Provider) -> tuple[Optional[str]
 def create_app(settings: Optional[Settings] = None, provider: Optional[Provider] = None) -> FastAPI:
     settings = settings or load_settings()
     provider = provider or connect(settings)
-    store = Store(settings.db_path, settings.session_ttl_seconds)
+    store = open_store(settings.database_url, settings.db_path, settings.session_ttl_seconds)
+    if os.getenv("VERCEL") and not settings.database_url:
+        log.warning("DATABASE_URL is not set, so each server instance keeps its own sessions and limits.")
     retriever = Retriever(embed=provider.embed if provider else None, embedding_model=settings.embedding_model)
 
     def take_budget() -> bool:
@@ -66,12 +68,18 @@ def create_app(settings: Optional[Settings] = None, provider: Optional[Provider]
     agent = Agent(provider, retriever, store, take_budget) if provider else None
 
     app = FastAPI(title="Agentic AI Prototype API", version="2.0.0")
+    app.state.store = store
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
+
+    @app.exception_handler(StorageUnavailable)
+    def storage_unavailable(_: Request, error: StorageUnavailable):
+        log.error("storage failed: %s. Check DATABASE_URL and the database's status page.", error)
+        return JSONResponse({"detail": "The server can't reach its storage. Please try again in a minute."}, 503)
 
     def current_session(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> str:
         session = store.open_session(credentials.credentials) if credentials else None
@@ -93,6 +101,7 @@ def create_app(settings: Optional[Settings] = None, provider: Optional[Provider]
             "chat_available": provider is not None,
             "provider": provider.name if provider else None,
             "retrieval": retriever.mode,
+            "storage": store.kind,
             "passages": len(retriever.chunks),
         }
 
@@ -141,7 +150,7 @@ def create_app(settings: Optional[Settings] = None, provider: Optional[Provider]
             turn = answer(session, body.message)
             ms = round((time.perf_counter() - started) * 1000)
             store.add_trace(session, turn.reply.kind, ms, turn.model_calls, turn.tokens, turn.tools)
-        except sqlite3.IntegrityError:
+        except SessionGone:
             # The visitor deleted the session while we were answering.
             raise HTTPException(401, "Your session is missing or has expired.")
         return {

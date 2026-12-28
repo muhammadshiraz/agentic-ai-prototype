@@ -24,6 +24,8 @@ class Settings:
     openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", "").strip(), repr=False)
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL") or "gpt-5.6-terra")
     embedding_model: str = field(default_factory=lambda: os.getenv("EMBEDDING_MODEL") or "text-embedding-3-small")
+    # A Postgres address. Without one, sessions are kept in a SQLite file.
+    database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", "").strip(), repr=False)
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH") or _default_db())
     allowed_origins: list[str] = field(default_factory=_origins)
     # Only enable behind a proxy that overwrites X-Real-IP (Vercel does).
