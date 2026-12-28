@@ -9,10 +9,11 @@ FastAPI on the backend, React on the frontend, and either Groq or OpenAI for the
 ## What happens when you ask something
 
 1. The browser opens a private session and gets a random token. The server stores only a hash of it.
-2. The model decides which tool to call: `search_knowledge`, `save_note` or `list_notes`. If the first search misses, it can search again with other words. Each question gets at most four model calls.
+2. The model decides which tool to call: `search_knowledge` or `save_note`. If the first search misses, it can search again with other words. Each question gets at most four model calls.
 3. `search_knowledge` ranks 115 passages taken from six public READMEs and returns the best six. A short synonym list in `retrieval.py` lets "job" find "role".
 4. The model replies with a small JSON object that includes the ids of the passages it relied on.
 5. The server checks those ids against what was actually retrieved in that turn. **An answer with no real source is replaced by a refusal**, whatever the model wrote.
+6. Questions about the visitor ("What am I hiring for?") are answered from their own notes and messages, never from the documents. If they have said nothing yet, the server replies that it hasn't been told.
 
 ### When the AI is unavailable
 
@@ -22,7 +23,7 @@ The check in step 5 proves the cited passage exists. It cannot prove the model r
 
 ## Evals
 
-`backend/evals/cases.json` holds 40 questions: 30 that the documents answer and 10 that must be refused.
+`backend/evals/cases.json` holds 45 questions: 30 that the documents answer, 10 that must be refused and 5 about the visitor.
 
 | Eval | Needs a key | Result |
 |---|---|---|
@@ -30,12 +31,15 @@ The check in step 5 proves the cited passage exists. It cannot prove the model r
 | Retrieval, 20 check questions in new wording | No, runs in CI | **13 of 20**, MRR 0.47 (BM25 only) |
 | Live, 30 answerable questions: the reply cites a right source | Yes | **30 of 30** |
 | Live, 10 questions with no answer: the reply refuses | Yes | **10 of 10** |
+| Live, 5 questions about the visitor, with and without saved notes | Yes | **5 of 5** |
 
 **Expect new questions to do worse than 30 of 30.** The synonym list was tuned on the main questions. The 20 in `evals/check.json` were written before that tuning and were not used for it, so 13 of 20 is the fairer number. They went from 11 to 13 because search now returns six passages instead of four; the synonyms added nothing on these. Most of the remaining misses are plain search failures on questions such as "Where is he based?".
 
 These scores search with the visitor's exact words. In the app the model writes the search itself, is shown the documents' section names, and can search twice. The live evals measure that.
 
-The live result is one complete run on 28 December 2026 with `openai/gpt-oss-120b` on Groq and BM25 search. It took 82 model requests and 109,866 tokens. Read it with care:
+**The 30 of 30 and 10 of 10 are from before the latest prompt change and need a rerun.** That change fixed two bugs the 40 questions had missed: the app could not repeat a saved note, and it described a visitor using the profile in the documents. The 5 visitor questions were written with the fix and run after it, so they show that the bugs are gone, not how the app does on unseen questions.
+
+The 40-question live result is one complete run on 28 December 2026 with `openai/gpt-oss-120b` on Groq and BM25 search. It took 82 model requests and 109,866 tokens. Read it with care:
 
 - **It is not a test on unseen questions.** Search and the prompt were improved after an earlier, unfinished run on these same questions, which scored 8 of 12. The 20 check questions have not been run live.
 - **A right source does not mean every sentence is right.** The 30 answers were also compared with their cited passages, by an AI assistant. 28 held up. The one on heavy charts credits them with a loading method the document describes for protocol lists, and the one on the fleet map gives a benefit its sources do not state.
@@ -45,7 +49,7 @@ The answer key has been corrected three times where a passage that does answer a
 ```bash
 cd backend
 python evals/run.py          # retrieval, free
-python evals/run.py --live   # all 40 questions through the model, about 25 minutes on Groq's free plan
+python evals/run.py --live   # all 45 questions through the model, about 25 minutes on Groq's free plan
 ```
 
 ## Run it
@@ -132,7 +136,7 @@ backend/
   retrieval.py      passages, BM25, optional embeddings
   store.py          sessions, notes, measurements, rate limits (SQLite or Postgres)
   knowledge/        the documents it answers from
-  evals/            40 questions and the runner
+  evals/            45 questions and the runner
   tests/
 frontend/src/
 ```

@@ -1,8 +1,8 @@
 """Evals for the demo. Run from backend/.
 
 python evals/run.py          Retrieval only. No API key, no cost. Runs in CI.
-python evals/run.py --live   Sends all 40 questions to the model. Needs GROQ_API_KEY or OPENAI_API_KEY.
-                             Takes about 15 minutes on Groq's free plan and most of its daily limit.
+python evals/run.py --live   Sends all 45 questions to the model. Needs GROQ_API_KEY or OPENAI_API_KEY.
+                             Takes about 25 minutes on Groq's free plan and most of its daily limit.
                              Run it again to continue if a limit cuts it short.
 """
 import argparse
@@ -41,10 +41,10 @@ def retrieval(minimum: int) -> bool:
     return total >= minimum
 
 
-def live(fresh: bool) -> bool:
+def live(fresh: bool, only: str) -> bool:
     from openai import RateLimitError
 
-    from agent import SYSTEM_PROMPT, Agent, tool_schemas
+    from agent import NOT_TOLD, REPLY_FORMAT, SYSTEM_PROMPT, Agent, tool_schemas
     from providers import connect
     from settings import load_settings
     from store import Store
@@ -56,31 +56,43 @@ def live(fresh: bool) -> bool:
         sys.exit("Set GROQ_API_KEY or OPENAI_API_KEY in backend/.env first.")
     pause = 30 if provider.name == "Groq" else 0  # Groq's free plan allows 8,000 tokens a minute.
     retriever = Retriever(embed=provider.embed, embedding_model=settings.embedding_model)
-    cases = [(c["q"], c["expect"]) for c in CASES["answerable"]] + [(q, None) for q in CASES["refuse"]]
+    cases = [{"group": "right source", **c} for c in CASES["answerable"]]
+    cases += [{"group": "refused", "q": q} for q in CASES["refuse"]]
+    cases += [{"group": "about the visitor", **c} for c in CASES["visitor"]]
+    for case in cases:
+        case["id"] = case["q"] + (f" {json.dumps(case['notes'])}" if "notes" in case else "")
+    # A partial run keeps its own file, so it cannot erase a full run's answers.
+    progress = PROGRESS.with_stem(f"{PROGRESS.stem}-{only.replace(' ', '-')}") if only else PROGRESS
+    if only:
+        cases = [c for c in cases if c["group"] == only]
 
     # Answers are saved as they arrive, so a run cut short by a daily limit can
     # continue later. Changing the model, prompt, tools, documents or questions
     # starts again, because mixed answers would not be one honest score.
-    setup = [provider.model, retriever.mode, SYSTEM_PROMPT, SYNONYMS, RESULTS, tool_schemas(), fingerprint(retriever.chunks), cases]
+    setup = [provider.model, retriever.mode, SYSTEM_PROMPT, REPLY_FORMAT, SYNONYMS, RESULTS, tool_schemas(), fingerprint(retriever.chunks), cases]
     setup_id = hashlib.sha256(json.dumps(setup).encode()).hexdigest()
-    saved = json.loads(PROGRESS.read_text(encoding="utf-8")) if PROGRESS.exists() else {}
+    saved = json.loads(progress.read_text(encoding="utf-8")) if progress.exists() else {}
     if fresh or saved.get("setup") != setup_id:
         saved = {"setup": setup_id, "answers": {}}
     answers = saved["answers"]
-    PROGRESS.parent.mkdir(exist_ok=True)
+    progress.parent.mkdir(exist_ok=True)
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         store = Store(str(Path(folder) / "evals.db"), 3600)
         agent = Agent(provider, retriever, store, lambda: True)
         asked = False
-        for question, expect in cases:
+        for case in cases:
+            question = case["id"]
             if question in answers:
                 continue
             if asked:
                 time.sleep(pause)
             asked = True
             try:
-                turn = agent.run(store.open_session(store.create_session()), question)
+                session = store.open_session(store.create_session())
+                for key, value in case.get("notes", {}).items():
+                    store.save_note(session, key, value)
+                turn = agent.run(session, case["q"])
             except RateLimitError as error:
                 print(f"\nSTOPPED: {provider.name} limit reached ({error.code}). Run this again later to continue.")
                 break
@@ -94,35 +106,37 @@ def live(fresh: bool) -> bool:
                     "tokens": turn.tokens,
                     "calls": turn.model_calls,
                 }
-            PROGRESS.write_text(json.dumps(saved, indent=1), encoding="utf-8")
+            progress.write_text(json.dumps(saved, indent=1), encoding="utf-8")
             print(f"{len(answers)}/{len(cases)} done", flush=True)
 
-    right = refused = 0
-    for question, expect in cases:
-        got = answers.get(question)
+    score: dict[str, list[bool]] = {}
+    for case in cases:
+        got = answers.get(case["id"])
         if not got:
             continue
-        if expect is None:
+        if case["group"] == "right source":
+            ok = bool(set(got["citations"]) & set(case["expect"]))
+        elif case["group"] == "refused":
             ok = got["kind"] == "not_found"
-            refused += ok
+        elif case["says"]:
+            ok = got["kind"] in ("chat", "answer") and case["says"].lower() in got["text"].lower()
         else:
-            ok = bool(set(got["citations"]) & set(expect))
-            right += ok
+            ok = got["kind"] == "not_found" or got["text"] == NOT_TOLD
+        score.setdefault(case["group"], []).append(ok)
         if not ok:
-            print(f"FAIL  {question}\n      {got['kind']}: {got['text'][:300]}\n      cited {got['citations']}")
-    answerable = sum(1 for q, expect in cases if expect is not None and q in answers)
-    refuse = len(answers) - answerable
+            print(f"FAIL  {case['id']}\n      {got['kind']}: {got['text'][:300]}\n      cited {got['citations']}")
+    done = sum(len(results) for results in score.values())
     tokens = sum(a["tokens"] for a in answers.values())
-    complete = len(answers) == len(cases)
-    print(f"{'Live' if complete else 'INCOMPLETE'} ({provider.model} on {provider.name}, {retriever.mode}): ", end="")
-    print(f"right source {right}/{answerable}, refused {refused}/{refuse}, {tokens} tokens")
-    return complete and right == answerable and refused == refuse
+    print(f"{'Live' if done == len(cases) else 'INCOMPLETE'} ({provider.model} on {provider.name}, {retriever.mode}): ", end="")
+    print(", ".join(f"{group} {sum(results)}/{len(results)}" for group, results in score.items()) + f", {tokens} tokens")
+    return done == len(cases) and all(all(results) for results in score.values())
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--fresh", action="store_true", help="ignore saved answers from an earlier live run")
+    parser.add_argument("--only", choices=["right source", "refused", "about the visitor"], help="run one group")
     parser.add_argument("--min-hits", type=int, default=0, help="fail if search finds the right passage for fewer questions than this")
     options = parser.parse_args()
-    sys.exit(0 if (live(options.fresh) if options.live else retrieval(options.min_hits)) else 1)
+    sys.exit(0 if (live(options.fresh, options.only) if options.live else retrieval(options.min_hits)) else 1)

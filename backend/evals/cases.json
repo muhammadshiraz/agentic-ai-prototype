@@ -31,6 +31,13 @@
     {"q": "What did his published paper study?", "expect": ["profile#research-machine-learning"]},
     {"q": "How does he describe the way he works?", "expect": ["profile#how-i-work"]}
   ],
+  "visitor": [
+    {"notes": {}, "q": "What am I hiring for?", "says": null},
+    {"notes": {"hiring_role": "frontend"}, "q": "What am I hiring for?", "says": "frontend"},
+    {"notes": {}, "q": "What is my name?", "says": null},
+    {"notes": {"name": "Sara"}, "q": "Do you remember my name?", "says": "Sara"},
+    {"notes": {"hiring_role": "React Native developer"}, "q": "Which of his projects fits the role I'm hiring for?", "says": "Pasban"}
+  ],
   "refuse": [
     "How many yachts were booked through Book That Boat last month?",
     "What was Folionomics' annual revenue?",

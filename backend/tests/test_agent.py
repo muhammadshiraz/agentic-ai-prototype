@@ -5,7 +5,7 @@ import openai as sdk
 import pytest
 from openai import OpenAIError
 
-from agent import MAX_STEPS, NOT_FOUND, REPLY_FORMAT, parse_reply, tool_schemas
+from agent import MAX_STEPS, NOT_FOUND, NOT_TOLD, REPLY_FORMAT, parse_reply, tool_schemas
 from retrieval import RESULTS
 
 QUESTION = "Which CMS runs the yacht booking site?"
@@ -190,3 +190,35 @@ def test_tool_schemas_meet_strict_mode_rules():
     for schema in schemas:
         assert schema["additionalProperties"] is False
         assert schema["required"] == list(schema["properties"])
+
+
+def test_a_saved_note_can_be_recalled_without_a_source(api, visitor, openai):
+    alice = visitor()
+    openai.tool("save_note", key="hiring_role", value="frontend")
+    openai.reply("visitor", "Noted.")
+    assert ask(api, alice, "Remember I'm hiring for a frontend role").json()["response"] == "Noted."
+    openai.no_tool()
+    openai.reply("visitor", "A frontend role.")
+    body = ask(api, alice, "What am I hiring for?").json()
+    assert (body["kind"], body["response"], body["sources"]) == ("chat", "A frontend role.", [])
+    # The model is shown the note without having to ask for it.
+    assert '{"hiring_role": "frontend"}' in openai.requests[2]["messages"][0]["content"]
+
+
+def test_nothing_can_be_claimed_about_a_visitor_who_has_said_nothing(api, visitor, openai):
+    openai.tool("search_knowledge", query="hiring role")
+    openai.reply("visitor", "You are hiring a senior engineer.", ["profile#about"])
+    body = ask(api, visitor(), "What am I hiring for?").json()
+    assert (body["kind"], body["response"], body["sources"]) == ("chat", NOT_TOLD, [])
+    assert "saved notes: none" in openai.requests[0]["messages"][0]["content"]
+
+
+def test_one_visitors_notes_are_not_shown_to_the_model_for_another(api, visitor, openai):
+    alice, bob = visitor(), visitor()
+    openai.tool("save_note", key="colour", value="PINEAPPLE")
+    openai.reply("visitor", "Noted.")
+    ask(api, alice, "Remember it")
+    openai.no_tool()
+    openai.reply("chat", "Hi.")
+    ask(api, bob, "hi")
+    assert "PINEAPPLE" not in str(openai.requests[2:])
