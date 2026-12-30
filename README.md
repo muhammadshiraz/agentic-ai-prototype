@@ -1,351 +1,155 @@
-# 🤖 Agentic AI Prototype
+# Agentic AI Prototype
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![React 18](https://img.shields.io/badge/react-18+-61DAFB.svg)](https://reactjs.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.104+-009688.svg)](https://fastapi.tiangolo.com/)
-[![OpenAI](https://img.shields.io/badge/OpenAI-API-412991.svg)](https://openai.com/)
-[![Pinecone](https://img.shields.io/badge/Pinecone-Vector-00B4D8.svg)](https://www.pinecone.io/)
-[![Deployed on Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-000000.svg)](https://vercel.com)
- 
-![Agentic AI Prototype — Full-Stack AI Engineering](./screenshots/agentic-ai-cover.png)
+A chat agent that answers questions about [my published projects](https://github.com/muhammadshiraz) from the documents themselves, shows the passages it used, and refuses when the answer isn't there.
 
-> 🚀 **Live Demo:** [Frontend](https://agentic-ai-prototype.vercel.app) | [Backend API](https://agentic-ai-prototype-o64s.vercel.app) | [API Docs](https://agentic-ai-prototype-o64s.vercel.app/docs)
+FastAPI on the backend, React on the frontend, and either Groq or OpenAI for the model.
 
----
+> **Status:** prototype. An earlier version of this README claimed Pinecone RAG, MCP servers and real-world tools. The code did not do those things: retrieval returned a fixed sentence and "memory" was one dictionary shared by every visitor. This version replaces them with parts that work and tests that check them.
 
-## 🎯 Overview
+## What happens when you ask something
 
-This project is a fully functional **Agentic AI** system that combines:
+1. The browser opens a private session and gets a random token. The server stores only a hash of it.
+2. The model decides which tool to call: `search_knowledge` or `save_note`. If the first search misses, it can search again with other words. Each question gets at most four model calls.
+3. `search_knowledge` ranks 115 passages taken from six public READMEs and returns the best six. A short synonym list in `retrieval.py` lets "job" find "role".
+4. The model replies with a small JSON object that includes the ids of the passages it relied on.
+5. The server checks those ids against what was actually retrieved in that turn. **An answer with no real source is replaced by a refusal**, whatever the model wrote.
+6. Questions about the visitor ("What am I hiring for?") are answered from their own notes and messages, never from the documents. If they have said nothing yet, the server replies that it hasn't been told.
 
-| Component | Description |
-|-----------|-------------|
-| **🤖 Agentic AI** | Autonomous decision-making and workflow execution |
-| **🔍 RAG** | Retrieval-Augmented Generation for contextual document retrieval |
-| **🧠 MCP** | Model Context Protocol Servers for persistent agent memory |
-| **⚡ OpenAI** | Function/Tool calling for real-world actions |
-| **🎨 UI** | Modern React + TypeScript interface for agent interaction |
+### When the AI is unavailable
 
-**Live Links:**
-- **Frontend UI:** [https://agentic-ai-prototype.vercel.app](https://agentic-ai-prototype.vercel.app)
-- **Backend API:** [https://agentic-ai-prototype-o64s.vercel.app](https://agentic-ai-prototype-o64s.vercel.app)
-- **API Documentation (Swagger):** [https://agentic-ai-prototype-o64s.vercel.app/docs](https://agentic-ai-prototype-o64s.vercel.app/docs)
+With no API key, no credit, an outage at the AI service or a request limit reached, chat switches to search-only mode. It shows the passages that best match the words in the question, labelled "Search results, not an AI answer". It writes no answer, makes no further calls to the AI service, and does not judge whether a passage answers the question.
 
----
+The check in step 5 proves the cited passage exists. It cannot prove the model read it correctly, which is what the live evals are for.
 
-## 🧪 How to Use — Sample Questions
+## Evals
 
-Once you open the frontend, you can ask the AI agent these questions to test its capabilities:
+`backend/evals/cases.json` holds 45 questions: 30 that the documents answer, 10 that must be refused and 5 about the visitor.
 
-### 🔍 Test RAG (Retrieval-Augmented Generation)
+| Eval | Needs a key | Result |
+|---|---|---|
+| Retrieval, main questions: the right passage is in the top 6 | No, runs in CI | **30 of 30**, MRR 0.75 (BM25 only) |
+| Retrieval, 20 check questions in new wording | No, runs in CI | **13 of 20**, MRR 0.47 (BM25 only) |
+| Live, 30 answerable questions: the reply cites a right source | Yes | **28 of 30** |
+| Live, 10 questions with no answer: the reply refuses | Yes | **7 of 10**, 10 of 10 after a fix |
+| Live, 5 questions about the visitor, with and without saved notes | Yes | **4 of 5**, 5 of 5 after a fix |
 
-The AI has been pre-loaded with sample documents about:
-- Agentic AI
-- RAG
-- MCP
-- Urban Resilience
-- Digital Twins
+**Expect new questions to do worse than 30 of 30.** The synonym list was tuned on the main questions. The 20 in `evals/check.json` were written before that tuning and were not used for it, so 13 of 20 is the fairer number. They went from 11 to 13 because search now returns six passages instead of four; the synonyms added nothing on these. Most of the remaining misses are plain search failures on questions such as "Where is he based?".
 
-Ask:
+These scores search with the visitor's exact words. In the app the model writes the search itself, is shown the documents' section names, and can search twice. The live evals measure that.
 
-| **Question** | **Expected Response** |
-|---|---|
-| `What is Agentic AI?` | The AI will retrieve the document about Agentic AI and answer based on it. |
-| `What is RAG?` | The AI will retrieve the RAG document and explain it. |
-| `What is MCP?` | The AI will retrieve the MCP document and explain it. |
-| `What is urban resilience?` | The AI will retrieve the urban resilience document. |
-| `What are digital twins?` | The AI will retrieve the digital twins document. |
+The live results are one complete run of all 45 questions with `openai/gpt-oss-120b` on Groq and BM25 search, finished on 30 December 2026 over more than one day because of the free plan's daily limit. It took 91 model requests and 107,537 tokens. The six failures:
 
-### 🧠 Test MCP Memory
+- **Two answerable questions.** "What did his published paper study?" was answered from the CLIP project, which is not the published paper. "How can a user share their crypto portfolio without revealing balances?" was refused although the documents answer it. Neither is fixed.
+- **Three off-topic questions**, such as the capital of Australia. The app gave no false answer, but it said "You haven't told me that in this session" instead of refusing.
+- **One question about the visitor.** With no notes saved, "What am I hiring for?" was answered from the profile in the documents.
 
-You can store and retrieve information in the agent's persistent memory:
+The prompt was then changed for the last four, and only those two groups were rerun: 10 of 10 and 5 of 5. The 30 answerable questions have not been rerun with the new prompt.
 
-| **Question** | **Expected Behavior** |
-|---|---|
-| `Save to memory: my_favorite_color = blue` | The AI will save `my_favorite_color = blue` to its memory. |
-| `What is my favorite color?` | The AI will retrieve `blue` from memory and respond. |
-| `Save to memory: user_name = Muhammad` | The AI will store your name. |
-| `What is my name?` | The AI will recall your name. |
+Read all of this with care:
 
-### ⚡ Test OpenAI Function/Tool Calling
+- **It is not a test on unseen questions.** Search and the prompt were improved after earlier runs on these same questions, and the last fix was made for failures listed here. The 20 check questions have not been run live.
+- **Results move between runs.** An earlier version scored 30 of 30 and 10 of 10 on 28 December 2026.
+- **A right source does not mean every sentence is right.** In that earlier run an AI assistant also compared the 30 answers with their cited passages. Two contained a claim the source does not support. The latest answers have not had that check.
 
-The AI can perform real-world actions:
-
-| **Question** | **Expected Behavior** |
-|---|---|
-| `Search the web for Python programming` | The AI will call the `search_web` tool and show simulated results. |
-| `Analyze this data: {"sales": 1000, "profit": 200}` | The AI will call the `analyze_data` tool. |
-| `Send an email to test@example.com with subject "Hello" and body "This is a test"` | The AI will call the `send_email` tool (simulated). |
-
-### 🤖 Test Agentic Workflow
-
-You can run a multi-step autonomous workflow:
-
-| **Question** | **Expected Behavior** |
-|---|---|
-| `Run workflow for task: plan a project` | The AI will execute a predefined workflow (analyze → decide → execute). |
-
----
-
-## 🖥️ Screenshots
-
-- **Chat Interface:** ![Chat Interface](screenshots/chat.png)
-- **Agent Dashboard:** ![Agent Dashboard](screenshots/dashboard.png)
-- **Monitoring Panel:** ![Monitoring Panel](screenshots/monitoring.png)
-
----
-
-## 🛠️ Tech Stack
-
-### Backend
-| Technology | Purpose |
-|------------|---------|
-| Python 3.11+ | Core language |
-| FastAPI | REST API framework |
-| OpenAI API | LLM and function calling |
-| Pinecone | Vector database for RAG |
-| Uvicorn | ASGI server |
-
-### Frontend
-| Technology | Purpose |
-|------------|---------|
-| React 18 | UI framework |
-| TypeScript | Type safety |
-| Tailwind CSS | Styling |
-| Vite | Build tool |
-| Axios | HTTP client |
-| LocalStorage | Chat history persistence |
-
-### Infrastructure
-| Technology | Purpose |
-|------------|---------|
-| Docker | Containerization |
-| Vercel Hobby | Frontend and FastAPI backend deployment |
-
----
-
-## 📁 Project Structure
-
-```
-agentic-ai-prototype/
-├── backend/
-│   ├── app.py              # FastAPI server
-│   ├── requirements.txt    # Python dependencies
-│   ├── .env.example        # Environment variables
-│   ├── upload_documents.py # Pinecone upload script
-│   └── Dockerfile          # Backend container
-├── frontend/
-│   ├── src/
-│   │   ├── components/     # React components
-│   │   ├── api/            # API client
-│   │   ├── App.jsx         # Main app
-│   │   └── main.jsx        # Entry point
-│   ├── package.json        # Node dependencies
-│   ├── vite.config.js      # Vite config
-│   └── Dockerfile          # Frontend container
-├── docker-compose.yml      # Multi-container setup
-└── README.md               # This file
-```
-
----
-
-## 🚀 Quick Start (Local Development)
-
-### Prerequisites
-
-- Python 3.11+
-- Node.js 18+
-- OpenAI API Key
-- (Optional) Pinecone API Key for real RAG
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/muhammadshiraz/agentic-ai-prototype.git
-cd agentic-ai-prototype
-```
-
-### 2. Backend Setup
+The answer key has been corrected three times where a passage that does answer a question was not listed, most recently for the question about sharing a portfolio without revealing balances.
 
 ```bash
 cd backend
-python -m venv venv311
-source venv311/bin/activate  # On Windows: venv311\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env
-# Edit .env and add your OPENAI_API_KEY
+python evals/run.py          # retrieval, free
+python evals/run.py --live   # all 45 questions through the model, about 25 minutes on Groq's free plan
+```
+
+## Run it
+
+You need Python 3.11 or newer, and Node 20 or newer. For AI answers you also need a key from [Groq](https://console.groq.com) (free plan available) or OpenAI (paid). Without one, chat runs in search-only mode.
+
+```bash
+cd backend
+python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # add GROQ_API_KEY or OPENAI_API_KEY for AI answers
 python app.py
 ```
 
-The backend defaults to `gpt-5.6-terra`. Set `OPENAI_MODEL` in `backend/.env`
-to override it with a model that supports Chat Completions, function calling,
-and `reasoning_effort="none"`. Restart the backend after changing configuration.
-
-On Windows PowerShell, run the backend setup with:
-
-```powershell
-cd backend
-python --version
-python -m venv venv311
-.\venv311\Scripts\python.exe -m pip install -r requirements.txt
-# Create or edit .env and add your OPENAI_API_KEY.
-.\venv311\Scripts\python.exe app.py
-```
-
-The environment name `venv311` does not select Python 3.11; `python -m venv`
-uses the interpreter currently on your PATH. The dependency pins support Python
-3.13 and 3.14. If installation fails while building `pydantic-core==2.14.1` with
-a `ForwardRef._evaluate` error, use the updated `requirements.txt` above instead
-of the older `pydantic==2.5.0` pin. Pydantic selects its matching core package
-automatically.
-
-### 3. Frontend Setup
-
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Local development sends `/api` requests through Vite to `http://127.0.0.1:8000`.
-For a different backend, set `VITE_API_URL` in `frontend/.env.local` to its full
-API base URL, for example `http://localhost:8000/api`, and restart Vite.
-Production builds default to `https://agentic-ai-prototype-o64s.vercel.app/api`.
-Set `VITE_API_URL` before building to use a different backend. An existing
-Vercel environment variable overrides this default and must be updated if it
-still points to a retired backend.
+Open http://localhost:5173. API docs are at http://localhost:8000/docs. `docker compose up` starts both.
 
-### 4. Open Your Browser
+Run the tests, which never contact an AI service:
 
-- Frontend: http://localhost:5173
-- Backend API: http://localhost:8000
-- API Docs: http://localhost:8000/docs
+```bash
+cd backend
+python -m pytest
+```
 
----
+They run on SQLite. Set `TEST_DATABASE_URL` to a Postgres server to run them on Postgres too, as CI does. Each Postgres test creates its own schema and drops it afterwards.
 
-## 📡 API Endpoints
+### Groq or OpenAI
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/` | Health check |
-| POST | `/api/chat` | Chat with Agentic AI |
-| POST | `/api/agent/workflow` | Run agentic workflow |
-| POST | `/api/memory/store` | Store memory |
-| GET | `/api/memory/retrieve/{key}` | Retrieve memory |
-| GET | `/api/memory/list` | List all memory |
-| DELETE | `/api/memory/delete/{key}` | Delete memory |
+If `GROQ_API_KEY` is set, the app uses Groq with `openai/gpt-oss-120b`. Otherwise it uses `OPENAI_API_KEY`. Set `GROQ_MODEL` or `OPENAI_MODEL` to change the model.
 
----
+In December 2026 Groq's free plan allowed 100 requests a day for this model. A question normally takes two, so expect about 50 AI answers a day across all visitors, then search-only mode.
 
-## 🌐 Deployment
+### Optional: embeddings (OpenAI only)
 
-### Backend (Vercel Hobby)
+```bash
+cd backend
+python scripts/build_index.py
+```
 
-The frontend and backend use two Vercel projects connected to the same GitHub
-repository, with different root directories. See Vercel's
-[FastAPI](https://vercel.com/docs/frameworks/backend/fastapi) and
-[monorepo](https://vercel.com/docs/monorepos) documentation.
+This writes `knowledge_index.json`, and search then combines embeddings with BM25. If the documents change and the index doesn't, the app ignores the index and logs a warning. This path is tested with made-up vectors only, so run the evals before and after to see whether it helps.
 
-1. In the Vercel dashboard, select your Hobby workspace and choose
-   **Add New > Project**.
-2. Import `muhammadshiraz/agentic-ai-prototype` again as a separate backend
-   project, using branch `main` and Root Directory `backend`.
-3. Select the **FastAPI** framework preset. Keep the framework's default build,
-   install, and output settings; Vercel detects `app.py` and `requirements.txt`.
-4. Add the backend environment variables `OPENAI_API_KEY` and
-   `OPENAI_MODEL=gpt-5.6-terra`. Keep the key in Vercel's environment settings.
-5. Deploy and copy the production domain from **Settings > Domains**.
-6. Open the backend's `/` health endpoint and `/docs`. Check that
-   `openai_api_key_set` is `true`, then test `POST /api/chat` in Swagger.
-7. Configure the frontend project as described below.
+To refresh the documents from GitHub: `python scripts/sync_knowledge.py`.
 
-This app's in-memory conversation and memory store can reset when a serverless
-instance restarts, and are not shared across instances. The health endpoint
-stays available without an OpenAI key; chat returns HTTP 503 until the key is
-configured. The Hobby plan covers hosting within its limits; OpenAI API usage
-is billed separately.
+## API
 
-### Frontend (Vercel)
+Every route except the first two needs `Authorization: Bearer <token>`.
 
-1. Sign up at [Vercel.com](https://vercel.com) (free)
-2. Import your GitHub repository
-3. Set Root Directory: `frontend/`
-4. Framework Preset: `Vite`
-5. Set the **Production** environment variable `VITE_API_URL` to
-   `https://agentic-ai-prototype-o64s.vercel.app/api`, or to your own backend's
-   production URL plus `/api` when deploying a separate copy of this project.
-6. Redeploy Vercel after updating the variable. Vite includes this value in the
-   frontend at build time, so changing the variable alone does not update the
-   existing deployment. Never put `OPENAI_API_KEY` in a `VITE_` variable.
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | Health, retrieval mode, passage count |
+| POST | `/api/session` | Start a session and get a token |
+| GET | `/api/session` | Your notes and per-question measurements |
+| DELETE | `/api/session` | Delete the session and everything in it |
+| POST | `/api/chat` | Ask a question |
 
----
+## Limits and privacy
 
-## 📊 Features
+- 10 messages a minute per session, 20 new sessions an hour per address, 500 model calls a day in total. All are set in `.env`.
+- Sessions end after two hours without use. Their data is erased the next time anyone starts a session. A hosted database can keep deleted rows in its restore history for longer: on Neon's free plan, up to six hours.
+- Measurements record time, tokens and tool names, never message text.
+- When AI answers are on, messages are sent to Groq or OpenAI to produce the reply. On Groq, turn on Zero Data Retention in the console's Data Controls.
 
-- ✅ **Agentic AI** — Autonomous decision-making and workflow execution
-- ✅ **RAG Pipelines** — Contextual document retrieval for accurate responses
-- ✅ **MCP Servers** — Persistent memory for stateful interactions
-- ✅ **OpenAI Function Calling** — Real-world tool execution
-- ✅ **Full Stack** — Python FastAPI + React TypeScript
-- ✅ **Modern Stack** — Tailwind CSS, Vite, Docker
-- ✅ **Engineering Prototype** — Demonstrates AI workflows, retrieval, tool calling, and full-stack integration; production hardening remains on the roadmap.
-- ✅ **Containerized** — Docker and Docker Compose support
-- ✅ **Chat History Persistence** — LocalStorage for conversation history
-- ✅ **Clear History Button** — Reset conversation anytime
+## Before deploying
 
----
+- **Storage.** Set `DATABASE_URL` to a Postgres database, such as one on Neon's free plan. The tables are created on first use. Without it, sessions and limits live in a SQLite file. That suits a single server, but on Vercel each instance would keep its own copy in `/tmp` and lose it on restart. `GET /` reports which storage is in use.
+- **Spending.** If you use a paid account, set a hard budget with the provider as well. The daily cap here is a second line of defence.
+- **Order.** The new frontend and backend must be released together, because the API changed.
+- **CORS.** Set `ALLOWED_ORIGINS` to your frontend's address.
+- Set `VITE_API_URL` when building the frontend if the backend is not at the default address. Never put a secret in a `VITE_` variable.
 
-## 🚧 Roadmap
+## Layout
 
-- [ ] Add WebSocket support for real-time streaming
-- [ ] Add authentication and user sessions
-- [ ] Add more tools (Slack, Notion, GitHub, etc.)
-- [ ] Add agent memory persistence to database
-- [ ] Add CI/CD pipeline with GitHub Actions
+```
+backend/
+  app.py            routes, limits, errors
+  agent.py          tool loop and citation check
+  providers.py      Groq and OpenAI connections
+  retrieval.py      passages, BM25, optional embeddings
+  store.py          sessions, notes, measurements, rate limits (SQLite or Postgres)
+  knowledge/        the documents it answers from
+  evals/            45 questions and the runner
+  tests/
+frontend/src/
+```
 
----
+## Author
 
-## 🤝 Contributing
+Muhammad Shiraz · [GitHub](https://github.com/muhammadshiraz) · [LinkedIn](https://www.linkedin.com/in/muhammadshiraz/) · muhammadshiraz996@gmail.com
 
-Pull requests are welcome. For major changes, please open an issue first.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add some amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🔗 Connect with Me
-
-- **GitHub:** [github.com/muhammadshiraz](https://github.com/muhammadshiraz)
-- **LinkedIn:** [linkedin.com/in/muhammadshiraz](https://linkedin.com/in/muhammadshiraz)
-- **Email:** muhammadshiraz996@gmail.com
-
----
-
-## ⭐ Show Your Support
-
-If you found this project useful, please consider giving it a ⭐ on GitHub!
-
----
-
-## 📝 Acknowledgments
-
-- [OpenAI](https://openai.com) for the LLM API
-- [FastAPI](https://fastapi.tiangolo.com) for the backend framework
-- [React](https://reactjs.org) for the frontend UI
-- [Tailwind CSS](https://tailwindcss.com) for the styling
-- [Pinecone](https://www.pinecone.io) for the vector database
-- [Vercel](https://vercel.com) for frontend and backend hosting
-
----
-
-**Built with ❤️ by Muhammad Shiraz**
+Rebuilt with help from Claude.

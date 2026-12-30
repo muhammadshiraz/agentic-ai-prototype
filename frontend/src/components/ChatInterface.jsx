@@ -1,133 +1,132 @@
-import React, { useState, useRef, useEffect } from 'react';
-import axios from 'axios';
-import { API_BASE, getApiError } from '../api';
+import React, { useEffect, useRef, useState } from 'react';
+import { sendMessage } from '../api';
 
-export default function ChatInterface({ agentStatus, setAgentStatus }) {
-  const [messages, setMessages] = useState([
-    { 
-      role: 'assistant', 
-      content: "🤖 Hello! I'm an **Agentic AI** with:\n\n✅ RAG (Retrieval-Augmented Generation)\n✅ MCP (Model Context Protocol) Memory\n✅ OpenAI Function/Tool Calling\n\nHow can I help you today?" 
-    }
-  ]);
+export const GREETING = {
+  role: 'assistant',
+  kind: 'chat',
+  content:
+    "Ask me about Muhammad Shiraz's published projects and research. I search his public case studies, show the passages I used, and say so when the answer isn't there.",
+};
+
+const EXAMPLES = [
+  'Which CMS runs the yacht booking site?',
+  'Which driver safety violations does Pasban track?',
+  'How many yachts were booked last month?',
+];
+
+const LABELS = {
+  not_found: { text: 'Not in the documents', style: 'bg-amber-100 text-amber-800' },
+  search: { text: 'Search results, not an AI answer', style: 'bg-blue-100 text-blue-800' },
+  error: { text: 'Error', style: 'bg-red-100 text-red-800' },
+};
+
+function Sources({ sources, title, openFirst }) {
+  return (
+    <div className="mt-3 space-y-1.5">
+      <p className="text-xs font-medium text-gray-500">{title}</p>
+      {sources.map((source, index) => (
+        <details key={source.id} open={openFirst && index === 0} className="text-xs border border-gray-200 rounded bg-gray-50">
+          <summary className="px-2 py-1.5 cursor-pointer text-gray-700">
+            {source.title}: {source.heading}
+          </summary>
+          <div className="px-2 pb-2 text-gray-600">
+            <p className="whitespace-pre-wrap break-words max-h-48 overflow-y-auto">{source.text}</p>
+            <a href={source.url} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+              Open on GitHub
+            </a>
+          </div>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function Message({ message }) {
+  const mine = message.role === 'user';
+  const label = LABELS[message.kind];
+  return (
+    <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+      <div className={`max-w-2xl min-w-0 rounded-lg px-4 py-3 ${
+        mine ? 'bg-blue-600 text-white' : 'bg-white text-gray-800 border border-gray-200'
+      }`}>
+        {label && <span className={`inline-block mb-1 text-xs px-2 py-0.5 rounded-full ${label.style}`}>{label.text}</span>}
+        <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
+        {message.sources?.length > 0 && (
+          <Sources
+            sources={message.sources}
+            title={message.kind === 'search' ? 'Matching passages' : 'Sources'}
+            openFirst={message.kind === 'search'}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ChatInterface({ messages, setMessages }) {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const messagesEndRef = useRef(null);
+  const endRef = useRef(null);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [messages, isLoading]);
 
-  const sendMessage = async (message) => {
-    try {
-      const response = await axios.post(`${API_BASE}/chat`, { message });
-      return response.data;
-    } catch (error) {
-      console.error('API Error:', error);
-      throw error;
-    }
-  };
-
-  const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
-
-    const userMessage = { role: 'user', content: input };
-    setMessages(prev => [...prev, userMessage]);
+  const send = async (text) => {
+    const message = text.trim();
+    if (!message || isLoading) return;
+    setMessages((previous) => [...previous, { role: 'user', content: message }]);
     setInput('');
     setIsLoading(true);
-    setAgentStatus('running');
-
     try {
-      const response = await sendMessage(input);
-      let assistantMessage = {
-        role: 'assistant',
-        content: response.response || 'No response received.'
-      };
-      
-      if (response.type === 'tool_call' && response.tool_called) {
-        assistantMessage.toolCalled = response.tool_called;
-        assistantMessage.toolResult = response.tool_result;
-        assistantMessage.type = 'tool_call';
-      }
-      
-      setMessages(prev => [...prev, assistantMessage]);
+      const { response, kind, sources } = await sendMessage(message);
+      setMessages((previous) => [...previous, { role: 'assistant', content: response, kind, sources }]);
     } catch (error) {
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        content: `❌ Error: ${getApiError(error)}`
-      }]);
+      const hint = error.status === 401 ? ' Send your message again to start a new one.' : '';
+      setMessages((previous) => [...previous, { role: 'assistant', kind: 'error', content: error.message + hint }]);
     } finally {
       setIsLoading(false);
-      setAgentStatus('idle');
     }
   };
 
   return (
-    <div className="flex flex-col h-[600px] bg-white rounded-xl shadow-sm border border-gray-200">
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50 rounded-t-xl">
-        {messages.map((msg, idx) => (
-          <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-3xl rounded-lg px-4 py-3 ${
-              msg.role === 'user' 
-                ? 'bg-blue-600 text-white' 
-                : 'bg-white text-gray-800 border border-gray-200'
-            }`}>
-              <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
-              {msg.toolCalled && (
-                <div className="mt-2 p-2 bg-purple-50 text-purple-800 rounded text-xs border border-purple-200">
-                  <strong>🔧 Tool Called:</strong> {msg.toolCalled}
-                </div>
-              )}
-              {msg.toolResult && (
-                <div className="mt-1 p-2 bg-blue-50 text-blue-800 rounded text-xs border border-blue-200">
-                  <strong>📊 Result:</strong> {JSON.stringify(msg.toolResult, null, 2)}
-                </div>
-              )}
-              {msg.type === 'tool_call' && (
-                <div className="mt-1">
-                  <span className="text-xs bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full">⚡ Tool Call</span>
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-        {isLoading && (
-          <div className="flex justify-start">
-            <div className="bg-white text-gray-800 rounded-lg px-4 py-3 border border-gray-200">
-              <div className="flex items-center gap-2">
-                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
-                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
-                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
-              </div>
-            </div>
-          </div>
-        )}
-        <div ref={messagesEndRef} />
+    <div className="flex flex-col h-[600px] max-h-[75vh] bg-white rounded-xl shadow-sm border border-gray-200">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50 rounded-t-xl" aria-live="polite">
+        {messages.map((message, index) => <Message key={index} message={message} />)}
+        {isLoading && <p className="text-sm text-gray-500">Searching and writing…</p>}
+        <div ref={endRef} />
       </div>
 
-      <div className="border-t border-gray-200 p-4 bg-white rounded-b-xl">
-        <div className="flex gap-2">
+      <div className="border-t border-gray-200 p-4 rounded-b-xl">
+        <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); send(input); }}>
           <input
             type="text"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyPress={(e) => e.key === 'Enter' && handleSend()}
-            placeholder="💬 Ask the Agentic AI something..."
-            className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
-            disabled={isLoading}
+            onChange={(event) => setInput(event.target.value)}
+            maxLength={1000}
+            aria-label="Your question"
+            placeholder="Ask about a project…"
+            className="flex-1 min-w-0 px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
           />
           <button
-            onClick={handleSend}
-            disabled={isLoading}
-            className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium transition-all"
+            type="submit"
+            disabled={isLoading || !input.trim()}
+            className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium"
           >
             Send
           </button>
-        </div>
-        <div className="mt-2 flex flex-wrap gap-2 text-xs text-gray-500">
-          <span className="bg-gray-100 px-2 py-1 rounded">🔍 RAG Enabled</span>
-          <span className="bg-gray-100 px-2 py-1 rounded">🧠 MCP Active</span>
-          <span className="bg-gray-100 px-2 py-1 rounded">⚡ Tool Calling</span>
-          <span className="bg-gray-100 px-2 py-1 rounded">🤖 Agentic</span>
+        </form>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {EXAMPLES.map((example) => (
+            <button
+              key={example}
+              onClick={() => send(example)}
+              disabled={isLoading}
+              className="text-xs text-left text-gray-600 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 px-2 py-1 rounded"
+            >
+              {example}
+            </button>
+          ))}
         </div>
       </div>
     </div>
