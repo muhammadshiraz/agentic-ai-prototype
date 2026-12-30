@@ -105,6 +105,7 @@ def live(fresh: bool, only: str) -> bool:
                     "citations": turn.reply.citations,
                     "tokens": turn.tokens,
                     "calls": turn.model_calls,
+                    "searches": turn.searches,
                 }
             progress.write_text(json.dumps(saved, indent=1), encoding="utf-8")
             print(f"{len(answers)}/{len(cases)} done", flush=True)
@@ -125,6 +126,10 @@ def live(fresh: bool, only: str) -> bool:
         score.setdefault(case["group"], []).append(ok)
         if not ok:
             print(f"FAIL  {case['id']}\n      {got['kind']}: {got['text'][:300]}\n      cited {got['citations']}")
+            for search in got.get("searches", []):
+                right = set(search["found"]) & set(case.get("expect", []))
+                note = f" (right passage {'found' if right else 'missed'})" if "expect" in case else ""
+                print(f"      searched: {search['query']}{note}")
     done = sum(len(results) for results in score.values())
     tokens = sum(a["tokens"] for a in answers.values())
     print(f"{'Live' if done == len(cases) else 'INCOMPLETE'} ({provider.model} on {provider.name}, {retriever.mode}): ", end="")

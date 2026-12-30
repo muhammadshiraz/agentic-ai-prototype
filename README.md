@@ -29,20 +29,27 @@ The check in step 5 proves the cited passage exists. It cannot prove the model r
 |---|---|---|
 | Retrieval, main questions: the right passage is in the top 6 | No, runs in CI | **30 of 30**, MRR 0.75 (BM25 only) |
 | Retrieval, 20 check questions in new wording | No, runs in CI | **13 of 20**, MRR 0.47 (BM25 only) |
-| Live, 30 answerable questions: the reply cites a right source | Yes | **30 of 30** |
-| Live, 10 questions with no answer: the reply refuses | Yes | **10 of 10** |
-| Live, 5 questions about the visitor, with and without saved notes | Yes | **5 of 5** |
+| Live, 30 answerable questions: the reply cites a right source | Yes | **28 of 30** |
+| Live, 10 questions with no answer: the reply refuses | Yes | **7 of 10**, 10 of 10 after a fix |
+| Live, 5 questions about the visitor, with and without saved notes | Yes | **4 of 5**, 5 of 5 after a fix |
 
 **Expect new questions to do worse than 30 of 30.** The synonym list was tuned on the main questions. The 20 in `evals/check.json` were written before that tuning and were not used for it, so 13 of 20 is the fairer number. They went from 11 to 13 because search now returns six passages instead of four; the synonyms added nothing on these. Most of the remaining misses are plain search failures on questions such as "Where is he based?".
 
 These scores search with the visitor's exact words. In the app the model writes the search itself, is shown the documents' section names, and can search twice. The live evals measure that.
 
-**All three live results are from before the latest prompt changes and need a rerun.** The first change fixed two bugs the 40 questions had missed: the app could not repeat a saved note, and it described a visitor using the profile in the documents. The 5 visitor questions were written with the fix and run after it, so they show that the bugs are gone, not how the app does on unseen questions. A second change gave the tool-choosing request its own shorter prompt, because the model kept calling a reply type as if it were a tool.
+The live results are one complete run of all 45 questions with `openai/gpt-oss-120b` on Groq and BM25 search, finished on 30 December 2026 over more than one day because of the free plan's daily limit. It took 91 model requests and 107,537 tokens. The six failures:
 
-The 40-question live result is one complete run on 28 December 2026 with `openai/gpt-oss-120b` on Groq and BM25 search. It took 82 model requests and 109,866 tokens. Read it with care:
+- **Two answerable questions.** "What did his published paper study?" was answered from the CLIP project, which is not the published paper. "How can a user share their crypto portfolio without revealing balances?" was refused although the documents answer it. Neither is fixed.
+- **Three off-topic questions**, such as the capital of Australia. The app gave no false answer, but it said "You haven't told me that in this session" instead of refusing.
+- **One question about the visitor.** With no notes saved, "What am I hiring for?" was answered from the profile in the documents.
 
-- **It is not a test on unseen questions.** Search and the prompt were improved after an earlier, unfinished run on these same questions, which scored 8 of 12. The 20 check questions have not been run live.
-- **A right source does not mean every sentence is right.** The 30 answers were also compared with their cited passages, by an AI assistant. 28 held up. The one on heavy charts credits them with a loading method the document describes for protocol lists, and the one on the fleet map gives a benefit its sources do not state.
+The prompt was then changed for the last four, and only those two groups were rerun: 10 of 10 and 5 of 5. The 30 answerable questions have not been rerun with the new prompt.
+
+Read all of this with care:
+
+- **It is not a test on unseen questions.** Search and the prompt were improved after earlier runs on these same questions, and the last fix was made for failures listed here. The 20 check questions have not been run live.
+- **Results move between runs.** An earlier version scored 30 of 30 and 10 of 10 on 28 December 2026.
+- **A right source does not mean every sentence is right.** In that earlier run an AI assistant also compared the 30 answers with their cited passages. Two contained a claim the source does not support. The latest answers have not had that check.
 
 The answer key has been corrected three times where a passage that does answer a question was not listed, most recently for the question about sharing a portfolio without revealing balances.
 

@@ -5,7 +5,7 @@ import openai as sdk
 import pytest
 from openai import OpenAIError
 
-from agent import MAX_STEPS, NOT_FOUND, NOT_TOLD, REPLY_FORMAT, parse_reply, tool_schemas
+from agent import Agent, MAX_STEPS, NOT_FOUND, NOT_TOLD, REPLY_FORMAT, parse_reply, tool_schemas
 from retrieval import RESULTS
 
 QUESTION = "Which CMS runs the yacht booking site?"
@@ -63,6 +63,21 @@ def test_model_can_search_again_with_other_words(api, visitor, openai):
     assert body["kind"] == "answer"
     assert body["tools"] == ["search_knowledge", "search_knowledge"]
     assert "Reusable vessel taxonomy" in openai.requests[2]["messages"][-1]["content"]
+
+
+def test_searches_are_recorded_for_the_evals_only(api, visitor, openai, stored, monkeypatch):
+    turns = []
+    run = Agent.run
+    monkeypatch.setattr(Agent, "run", lambda *args: turns.append(run(*args)) or turns[-1])
+    openai.tool("search_knowledge", query="private zebra")
+    openai.reply("not_found", "", search_again="vessel taxonomy collections")
+    openai.reply("answer", "Boat types.", ["book-that-boat#payload-cms-implementation-key-cms-collections"])
+    response = ask(api, visitor())
+    first, second = turns[0].searches
+    assert first["query"] == "private zebra"
+    assert second["query"] == "vessel taxonomy collections"
+    assert "book-that-boat#payload-cms-implementation-key-cms-collections" in second["found"]
+    assert "zebra" not in response.text and "zebra" not in str(stored(api))
 
 
 def test_searching_again_stops(api, visitor, openai):
