@@ -1,5 +1,7 @@
 # Agentic AI Prototype
 
+![How the demo works: a React chat page talks to FastAPI, which uses document search, private sessions and a language model with two tools](./screenshots/agentic-ai-cover.png)
+
 A chat agent that answers questions about [my published projects](https://github.com/muhammadshiraz) from the documents themselves, shows the passages it used, and refuses when the answer isn't there.
 
 FastAPI on the backend, React on the frontend, and either Groq or OpenAI for the model.
